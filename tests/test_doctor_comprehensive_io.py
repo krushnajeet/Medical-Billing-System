@@ -62,10 +62,8 @@ class TestDoctorComprehensiveIO(unittest.TestCase):
         with cls.db._lock:
             tables = cls.db._data.get('tables', {})
             docs = tables.get('doctors', [])
-            test_ids = [d.get('doctorId') for d in docs if str(d.get('doctorId', '')).startswith(('TEST-', 'BULK-', 'DOC-TWICE'))]
-            for tid in test_ids:
-                if tid:
-                    cls.db.delete_doctor(tid)
+            tables['doctors'] = [d for d in docs if not str(d.get('doctorId', '')).startswith(('TEST-', 'BULK-', 'DOC-TWICE'))]
+            cls.db.save()
 
     # ==================== CSV IMPORT TESTS ====================
 

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { api } from '../api';
+import React, { useState, useEffect, useRef } from 'react';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   Users,
   Search,
@@ -14,494 +14,900 @@ import {
   X,
   CreditCard,
   AlertCircle,
+  AlertTriangle,
   Stethoscope,
   UserRound,
   TrendingDown,
   IndianRupee,
-  UserPlus2
+  UserPlus2,
+  Download,
+  Upload,
+  FileSpreadsheet,
+  FileText,
+  Tag,
+  RefreshCw,
+  Eye,
+  Filter,
+  CheckSquare,
+  Square,
+  ShieldAlert,
+  Percent,
+  Calendar,
+  Layers
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
 import CustomerModal from '../components/CustomerModal';
-
-function AvatarCircle({ name, size = 'md' }) {
-  const initials = name
-    ? name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase()
-    : '?';
-  const colors = [
-    'from-emerald-500 to-teal-600',
-    'from-sky-500 to-blue-600',
-    'from-violet-500 to-purple-600',
-    'from-rose-500 to-pink-600',
-    'from-amber-500 to-orange-600',
-    'from-cyan-500 to-teal-600',
-  ];
-  const colorIdx = name ? name.charCodeAt(0) % colors.length : 0;
-  const sizeClasses = size === 'lg'
-    ? 'w-14 h-14 text-xl font-black'
-    : 'w-11 h-11 text-sm font-extrabold';
-  return (
-    <div className={`${sizeClasses} rounded-2xl bg-gradient-to-br ${colors[colorIdx]} text-white flex items-center justify-center shrink-0 shadow-md`}>
-      {initials}
-    </div>
-  );
-}
+import CustomerProfileModal from '../components/CustomerProfileModal';
+import CustomerPaymentModal from '../components/CustomerPaymentModal';
+import CustomerImportModal from '../components/CustomerImportModal';
+import CustomerExportModal from '../components/CustomerExportModal';
+import CustomerCategoriesModal from '../components/CustomerCategoriesModal';
+import CustomerReportsModal from '../components/CustomerReportsModal';
 
 export default function CustomersPage() {
   const [customers, setCustomers] = useState([]);
-  const [doctors, setDoctors] = useState([]);
-  const [search, setSearch] = useState('');
+  const [stats, setStats] = useState({
+    totalCustomers: 0,
+    activeCustomers: 0,
+    newThisMonth: 0,
+    returningCustomers: 0,
+    inactiveCustomers: 0,
+    totalOutstanding: 0,
+    totalRevenue: 0
+  });
+
   const [loading, setLoading] = useState(true);
+  const [statsLoading, setStatsLoading] = useState(true);
 
-  // Add / Edit Modal
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  // Filters & Search
+  const [search, setSearch] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [selectedGender, setSelectedGender] = useState('ALL');
+  const [selectedStatus, setSelectedStatus] = useState('ALL');
+  const [hasDueOnly, setHasDueOnly] = useState(false);
+
+  // Multi-Selection for batch actions
+  const [selectedIds, setSelectedIds] = useState([]);
+
+  // Strict Single Modal State
+  // Values: null | 'add_edit' | 'profile' | 'payment' | 'import' | 'export' | 'categories' | 'reports'
+  const [activeModal, setActiveModal] = useState(null);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [editingCustomer, setEditingCustomer] = useState(null);
+  const searchInputRef = useRef(null);
 
-  // Settle Payment Modal
-  const [isPayModalOpen, setIsPayModalOpen] = useState(false);
-  const [payCust, setPayCust] = useState(null);
-  const [payAmount, setPayAmount] = useState('');
-  const [payMode, setPayMode] = useState('Cash');
-  const [payNotes, setPayNotes] = useState('');
+  // Centralized Shortcuts Registration for Customers
+  useContextShortcuts(
+    'customers',
+    {
+      'customers.search': () => {
+        posSound.playClick();
+        searchInputRef.current?.focus();
+      },
+      'customers.add_new': () => {
+        posSound.playClick();
+        setEditingCustomer(null);
+        setActiveModal('add_edit');
+      },
+      'customers.edit_selected': () => {
+        const target = selectedCustomer || (customers.length > 0 ? customers[0] : null);
+        if (target) {
+          posSound.playClick();
+          setEditingCustomer(target);
+          setActiveModal('add_edit');
+        }
+      },
+      'customers.collect_payment': () => {
+        const target = selectedCustomer || (customers.length > 0 ? customers[0] : null);
+        if (target) {
+          posSound.playClick();
+          setSelectedCustomer(target);
+          setActiveModal('payment');
+        }
+      },
+      'customers.import': () => {
+        posSound.playClick();
+        setActiveModal('import');
+      },
+      'customers.export': () => {
+        posSound.playClick();
+        setActiveModal('export');
+      },
+      'customers.reports': () => {
+        posSound.playClick();
+        setActiveModal('reports');
+      },
+      'customers.refresh': () => {
+        posSound.playClick();
+        fetchCustomers();
+        fetchStats();
+      }
+    },
+    [customers, selectedCustomer]
+  );
 
+  // Categories list for filter dropdown
+  const [categories, setCategories] = useState([]);
+
+  // Notification Toast
+  const [toastMessage, setToastMessage] = useState('');
+  const showToast = (msg, duration = 3000) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), duration);
+  };
+
+  // Fetch Customers
   const fetchCustomers = async () => {
     try {
       setLoading(true);
-      const res = await api.getCustomers(search);
+      const res = await api.getCustomers(
+        search,
+        selectedCategory,
+        selectedGender,
+        selectedStatus,
+        hasDueOnly
+      );
       if (res.success) {
         setCustomers(res.customers || []);
       }
     } catch (err) {
       console.error('Error fetching customers:', err);
+      showToast('Error loading customer directory');
     } finally {
       setLoading(false);
     }
   };
 
+  // Fetch KPI Stats
+  const fetchStats = async () => {
+    try {
+      setStatsLoading(true);
+      const res = await api.getCustomerStats();
+      if (res.success && res.stats) {
+        setStats(res.stats);
+      }
+    } catch (err) {
+      console.error('Error fetching customer stats:', err);
+    } finally {
+      setStatsLoading(false);
+    }
+  };
+
+  // Fetch Categories
+  const fetchCategories = async () => {
+    try {
+      const res = await api.getCustomerCategories();
+      if (res.success) {
+        setCategories(res.categories || []);
+      }
+    } catch (err) {
+      console.error('Error fetching categories:', err);
+    }
+  };
+
   useEffect(() => {
     fetchCustomers();
-  }, [search]);
+  }, [search, selectedCategory, selectedGender, selectedStatus, hasDueOnly]);
 
   useEffect(() => {
-    api.getDoctors().then((res) => {
-      if (res.success) setDoctors(res.doctors || []);
-    }).catch(() => {});
+    fetchStats();
+    fetchCategories();
   }, []);
 
+  // Keyboard Shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      // Ctrl+Alt+A: Add Customer
+      if (e.ctrlKey && e.altKey && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        handleOpenAdd();
+        return;
+      }
+      // Ctrl+Alt+R: Refresh
+      if (e.ctrlKey && e.altKey && (e.key === 'r' || e.key === 'R')) {
+        e.preventDefault();
+        handleRefresh();
+        return;
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const handleRefresh = () => {
+    posSound.playClick();
+    fetchCustomers();
+    fetchStats();
+    showToast('Customer directory refreshed');
+  };
+
+  // Modal Openers (Mutually Exclusive)
   const handleOpenAdd = () => {
+    posSound.playClick();
     setEditingCustomer(null);
-    setIsModalOpen(true);
+    setActiveModal('add_edit');
   };
 
   const handleOpenEdit = (c) => {
+    posSound.playClick();
     setEditingCustomer(c);
-    setIsModalOpen(true);
+    setActiveModal('add_edit');
   };
 
-  const handleDelete = async (id, name) => {
-    if (!confirm(`Delete customer account for "${name}"?`)) return;
+  const handleOpenProfile = (c) => {
+    posSound.playClick();
+    setSelectedCustomer(c);
+    setActiveModal('profile');
+  };
+
+  const handleOpenPayment = (c) => {
+    posSound.playClick();
+    setSelectedCustomer(c);
+    setActiveModal('payment');
+  };
+
+  const handleOpenImport = () => {
+    posSound.playClick();
+    setActiveModal('import');
+  };
+
+  const handleOpenExport = () => {
+    posSound.playClick();
+    setActiveModal('export');
+  };
+
+  const handleOpenCategories = () => {
+    posSound.playClick();
+    setActiveModal('categories');
+  };
+
+  const handleOpenReports = () => {
+    posSound.playClick();
+    setActiveModal('reports');
+  };
+
+  // Row selection handlers
+  const handleToggleSelect = (id) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAll = () => {
+    if (selectedIds.length === customers.length) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(customers.map((c) => c.customerId || c.id));
+    }
+  };
+
+  const handleDelete = async (c) => {
+    const name = c.name || c.firstName || 'Customer';
+    const cid = c.customerId || c.id;
+    if (
+      !confirm(
+        `Are you sure you want to remove customer ${name} (${cid})? If this customer has existing sales bills, their account will be safely archived to INACTIVE instead of deleting financial history.`
+      )
+    ) {
+      return;
+    }
+
     try {
-      await api.deleteCustomer(id);
-      posSound.playSuccess();
-      fetchCustomers();
+      posSound.playClick();
+      const res = await api.deleteCustomer(cid);
+      if (res.success) {
+        posSound.playSuccess();
+        showToast(res.message || 'Customer record updated.');
+        fetchCustomers();
+        fetchStats();
+      }
     } catch (err) {
       alert(err.message || 'Failed to delete customer');
+      posSound.playWarning();
     }
   };
-
-  const handleRecordPayment = async (e) => {
-    e.preventDefault();
-    if (!payCust || !payAmount) return;
-    try {
-      await api.recordCustomerPayment(payCust.id, {
-        amount: Number(payAmount),
-        paymentMode: payMode,
-        notes: payNotes
-      });
-      posSound.playSuccess();
-      alert('Payment recorded! Customer balance updated.');
-      setIsPayModalOpen(false);
-      setPayAmount('');
-      setPayNotes('');
-      fetchCustomers();
-    } catch (err) {
-      alert(`Payment failed: ${err.message || 'Server error'}`);
-    }
-  };
-
-  const totalDue = customers.reduce((sum, c) => sum + Number(c.currentCredit || c.outstandingBalance || 0), 0);
-  const totalCredit = customers.reduce((sum, c) => sum + Number(c.creditLimit || 0), 0);
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-emerald-50/30 to-teal-50/20 p-5 lg:p-7 select-none">
-      <div className="max-w-7xl mx-auto space-y-6 animate-fade-in">
-
-        {/* ── Page Header ── */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center shadow-md">
-                <Users className="w-5 h-5 text-white" strokeWidth={2.5} />
-              </div>
-              Patients &amp; Credit Ledger
-              <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono font-bold">
-                {customers.length} Accounts
-              </span>
-            </h2>
-            <p className="text-xs text-slate-500 mt-1 ml-11.5">
-              Customer loyalty profiles, prescription accounts &amp; credit settlement ledger
-            </p>
-          </div>
-
-          <button
-            onClick={handleOpenAdd}
-            className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-xs rounded-2xl transition shadow-lg shadow-emerald-600/25 flex items-center gap-2 active:scale-95 shrink-0"
-          >
-            <UserPlus2 className="w-4 h-4" />
-            <span>Add New Customer</span>
-          </button>
+    <div className="min-h-screen bg-slate-50/70 p-4 sm:p-6 lg:p-7 select-none space-y-5 max-w-7xl mx-auto">
+      {/* Toast Alert Banner */}
+      {toastMessage && (
+        <div className="fixed top-5 right-5 z-[2000] bg-slate-900 text-white px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2.5 text-xs font-semibold border border-slate-700 animate-slide-in">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toastMessage}</span>
         </div>
+      )}
 
-        {/* ── Summary Stats ── */}
-        {customers.length > 0 && (
-          <div className="grid grid-cols-3 gap-3">
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 flex items-center justify-center">
-                <UserRound className="w-5 h-5 text-emerald-600" />
-              </div>
-              <div>
-                <div className="text-xl font-black text-slate-900">{customers.length}</div>
-                <div className="text-[11px] text-slate-500 font-semibold">Total Patients</div>
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 flex items-center justify-center">
-                <TrendingDown className="w-5 h-5 text-amber-600" />
-              </div>
-              <div>
-                <div className="text-xl font-black text-amber-700 font-mono">₹{totalDue.toFixed(0)}</div>
-                <div className="text-[11px] text-slate-500 font-semibold">Total Outstanding</div>
-              </div>
-            </div>
-            <div className="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-sky-50 flex items-center justify-center">
-                <IndianRupee className="w-5 h-5 text-sky-600" />
-              </div>
-              <div>
-                <div className="text-xl font-black text-sky-700 font-mono">₹{totalCredit.toFixed(0)}</div>
-                <div className="text-[11px] text-slate-500 font-semibold">Total Credit Limit</div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* ── Search Bar ── */}
-        <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200/80 shadow-sm flex items-center gap-3">
-          <div className="relative flex-1 max-w-lg">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, phone number, address or doctor..."
-              className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/15 transition"
-            />
-          </div>
-          {search && (
-            <button
-              onClick={() => setSearch('')}
-              className="text-xs font-bold text-slate-500 hover:text-rose-600 transition flex items-center gap-1"
-            >
-              <X className="w-3.5 h-3.5" /> Clear
-            </button>
-          )}
-          <span className="text-[11px] text-slate-400 font-semibold shrink-0">
-            {loading ? 'Loading...' : `${customers.length} result${customers.length !== 1 ? 's' : ''}`}
-          </span>
-        </div>
-
-        {/* ── Customer List ── */}
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-20 gap-3">
-            <div className="w-10 h-10 border-4 border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
-            <p className="text-xs text-slate-400 font-semibold">Loading customer ledger...</p>
-          </div>
-        ) : customers.length === 0 ? (
-          /* ── Empty State ── */
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm py-20 flex flex-col items-center justify-center gap-5 text-center px-6">
-            <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-emerald-100 to-teal-200 flex items-center justify-center shadow-md">
-              <Users className="w-10 h-10 text-emerald-600" />
+      {/* ── Top Header Toolbar ── */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-700 flex items-center justify-center text-white shadow-md shadow-blue-600/25 shrink-0">
+              <Users className="w-6 h-6 text-white" strokeWidth={2.3} />
             </div>
             <div>
-              <h3 className="text-lg font-black text-slate-800">
-                {search ? 'No Customers Found' : 'No Customers Yet'}
-              </h3>
-              <p className="text-xs text-slate-500 mt-1.5 max-w-xs">
-                {search
-                  ? `No customer matches "${search}". Try a different search term.`
-                  : 'Register your first patient or credit customer to start managing accounts and credit settlements.'}
+              <div className="flex items-center gap-2">
+                <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+                  Customer &amp; Patient Management
+                </h2>
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold">
+                  {customers.length} Profiles
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">
+                Pharmacy patient registry, medical history, credit accounts, and Udhaar balance settlements
               </p>
             </div>
-            {!search && (
-              <button
-                onClick={handleOpenAdd}
-                className="px-6 py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold text-sm rounded-2xl shadow-lg shadow-emerald-600/25 transition active:scale-95 flex items-center gap-2"
-              >
-                <UserPlus2 className="w-5 h-5" />
-                Register First Customer
-              </button>
-            )}
           </div>
-        ) : (
-          /* ── Customer Cards Grid ── */
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            {customers.map((c, idx) => {
-              const credit = Number(c.currentCredit || c.outstandingBalance || 0);
-              const limit = Number(c.creditLimit || 5000);
-              const creditPct = limit > 0 ? Math.min((credit / limit) * 100, 100) : 0;
-              const hasDue = credit > 0;
+        </div>
 
-              return (
-                <div
-                  key={c.id}
-                  className="bg-white rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 overflow-hidden group"
-                  style={{ animationDelay: `${idx * 40}ms` }}
-                >
-                  {/* Card Header */}
-                  <div className="p-4 flex items-start gap-3">
-                    <AvatarCircle name={c.name} />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-extrabold text-slate-900 text-sm truncate">{c.name}</div>
-                      <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                        ID: {c.customerId || c.id?.slice(-8) || c.id}
-                      </div>
-                      {/* Outstanding badge */}
-                      {hasDue ? (
-                        <span className="inline-flex items-center gap-1 mt-1.5 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">
-                          <AlertCircle className="w-3 h-3" />
-                          Due ₹{credit.toFixed(2)}
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 mt-1.5 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
-                          <CheckCircle2 className="w-3 h-3" />
-                          No Due
-                        </span>
-                      )}
-                    </div>
-                    {/* Action Buttons */}
-                    <div className="flex flex-col gap-1.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => handleOpenEdit(c)}
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-600 hover:text-emerald-700 transition"
-                        title="Edit"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(c.id, c.name)}
-                        className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-100 text-slate-400 hover:text-rose-600 transition"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+        {/* Quick Toolbar */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleRefresh}
+            className="p-2.5 bg-white hover:bg-slate-100 text-slate-700 rounded-2xl border border-slate-200 transition shadow-2xs active:scale-95"
+            title="Refresh Directory (Ctrl+Alt+R)"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+      </div>
 
-                  {/* Info Grid */}
-                  <div className="px-4 pb-3 space-y-1.5 text-[11px]">
-                    {(c.phone || c.mobile) && (
-                      <div className="flex items-center gap-2 text-slate-700">
-                        <Phone className="w-3.5 h-3.5 text-sky-500 shrink-0" />
-                        <span className="font-mono font-semibold">{c.phone || c.mobile}</span>
-                      </div>
-                    )}
-                    {(c.address || c.city) && (
-                      <div className="flex items-start gap-2 text-slate-600">
-                        <MapPin className="w-3.5 h-3.5 text-violet-500 shrink-0 mt-0.5" />
-                        <span className="font-medium leading-tight">
-                          {[c.address, c.city].filter(Boolean).join(', ')}
-                        </span>
-                      </div>
-                    )}
-                    {c.doctorName && (
-                      <div className="flex items-center gap-2 text-blue-700">
-                        <Stethoscope className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                        <span className="font-semibold">{c.doctorName}</span>
-                      </div>
-                    )}
-                    {c.email && (
-                      <div className="flex items-center gap-2 text-slate-500">
-                        <Mail className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                        <span className="truncate">{c.email}</span>
-                      </div>
-                    )}
-                  </div>
+      {/* ── Action Bar: Clean, High-Contrast Action Buttons ── */}
+      <div className="bg-white rounded-3xl p-3 sm:p-4 border border-slate-200/80 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Button 1: Add Customer */}
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
+              title="Register a new customer profile (Ctrl+Alt+A)"
+            >
+              <UserPlus2 className="w-4 h-4" />
+              <span>Add Customer</span>
+            </button>
 
-                  {/* Credit Bar */}
-                  {limit > 0 && (
-                    <div className="px-4 pb-3">
-                      <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold mb-1">
-                        <span>Credit Used</span>
-                        <span className="font-mono">₹{credit.toFixed(0)} / ₹{limit.toFixed(0)}</span>
-                      </div>
-                      <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            creditPct > 80 ? 'bg-rose-500' : creditPct > 50 ? 'bg-amber-500' : 'bg-emerald-500'
-                          }`}
-                          style={{ width: `${creditPct}%` }}
-                        />
-                      </div>
-                    </div>
-                  )}
+            {/* Button 2: Import */}
+            <button
+              type="button"
+              onClick={handleOpenImport}
+              className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95"
+              title="Import customers from Excel (.xlsx), CSV, or JSON"
+            >
+              <Upload className="w-4 h-4 text-emerald-600" />
+              <span>Import</span>
+            </button>
 
-                  {/* Card Footer */}
-                  <div className="border-t border-slate-100 px-4 py-2.5 flex items-center gap-2">
-                    {hasDue && (
-                      <button
-                        onClick={() => {
-                          posSound.playClick();
-                          setPayCust(c);
-                          setPayAmount(String(credit));
-                          setIsPayModalOpen(true);
-                        }}
-                        className="flex-1 py-1.5 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 text-white text-[11px] font-extrabold rounded-lg transition active:scale-95 flex items-center justify-center gap-1"
-                      >
-                        <CreditCard className="w-3 h-3" />
-                        Settle ₹{credit.toFixed(0)}
-                      </button>
-                    )}
-                    <button
-                      onClick={() => handleOpenEdit(c)}
-                      className={`${hasDue ? '' : 'flex-1'} py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold rounded-lg transition active:scale-95 flex items-center justify-center gap-1`}
-                    >
-                      <Edit className="w-3 h-3" />
-                      Edit Profile
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
+            {/* Button 3: Export */}
+            <button
+              type="button"
+              onClick={handleOpenExport}
+              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+              title="Export customer directory to Excel, CSV, PDF, or JSON"
+            >
+              <Download className="w-4 h-4 text-blue-600" />
+              <span>Export</span>
+            </button>
+
+            {/* Button 4: Categories & Tiers */}
+            <button
+              type="button"
+              onClick={handleOpenCategories}
+              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+              title="Manage customer loyalty categories, discounts, and credit limits"
+            >
+              <Tag className="w-4 h-4 text-amber-600" />
+              <span>Categories</span>
+            </button>
+
+            {/* Button 5: Reports */}
+            <button
+              type="button"
+              onClick={handleOpenReports}
+              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+              title="Generate Udhaar ledger and registry reports"
+            >
+              <FileText className="w-4 h-4 text-rose-600" />
+              <span>Reports</span>
+            </button>
+          </div>
+        </div>
+
+        {/* ── Selection Action Sub-Bar ── */}
+        {selectedIds.length > 0 && (
+          <div className="p-2.5 bg-blue-50/70 border border-blue-200 rounded-2xl flex items-center justify-between text-xs animate-fade-in">
+            <span className="font-bold text-blue-900 flex items-center gap-2">
+              <CheckSquare className="w-4 h-4 text-blue-600" />
+              {selectedIds.length} customer(s) selected
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="px-2.5 py-1 text-slate-600 hover:text-slate-900 font-semibold"
+              >
+                Clear Selection
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenExport}
+                className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition flex items-center gap-1.5 shadow-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export {selectedIds.length} Selected</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
 
-      {/* ── Settle Payment Modal ── */}
-      {isPayModalOpen && payCust && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => setIsPayModalOpen(false)}
-        >
-          <div
-            className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl overflow-hidden animate-modal-pop border border-white/80"
-            style={{ boxShadow: '0 25px 60px -10px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 px-6 py-4 flex items-center justify-between text-white">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-white/25 backdrop-blur-sm flex items-center justify-center">
-                  <CreditCard className="w-5 h-5 text-white" strokeWidth={2.5} />
-                </div>
-                <div>
-                  <h3 className="font-extrabold text-base leading-tight">Settle Balance</h3>
-                  <p className="text-[11px] text-white/85 font-medium mt-0.5">
-                    {payCust.name} • Due: ₹{Number(payCust.currentCredit || payCust.outstandingBalance || 0).toFixed(2)}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsPayModalOpen(false)}
-                className="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/35 text-white flex items-center justify-center transition active:scale-95"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRecordPayment} className="p-6 space-y-4 text-xs">
-              <div className="p-4 bg-amber-50 rounded-2xl border border-amber-200 text-amber-900 flex justify-between items-center">
-                <span className="font-bold">Total Outstanding:</span>
-                <span className="font-extrabold font-mono text-base text-amber-950">
-                  ₹{Number(payCust.currentCredit || payCust.outstandingBalance || 0).toFixed(2)}
-                </span>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                  Settlement Amount (₹) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold text-slate-900 focus:outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                  Payment Mode
-                </label>
-                <select
-                  value={payMode}
-                  onChange={(e) => setPayMode(e.target.value)}
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
-                >
-                  <option value="Cash">Cash</option>
-                  <option value="UPI">UPI / QR</option>
-                  <option value="Card">Debit / Credit Card</option>
-                  <option value="BankTransfer">NEFT / IMPS</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
-                  Notes / Reference
-                </label>
-                <input
-                  type="text"
-                  value={payNotes}
-                  onChange={(e) => setPayNotes(e.target.value)}
-                  placeholder="e.g. Partial settlement via UPI"
-                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl font-semibold text-slate-900 focus:outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setIsPayModalOpen(false)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold transition active:scale-95"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-700 text-white font-extrabold rounded-xl shadow-md shadow-emerald-600/25 transition active:scale-95"
-                >
-                  Record Payment
-                </button>
-              </div>
-            </form>
+      {/* ── 7 Top Dynamic KPI Analytics Cards ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        {/* Card 1: Total Registered */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs space-y-1">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Total Registered
+          </span>
+          <div className="text-lg font-black font-mono text-slate-900">
+            {stats.totalCustomers}
           </div>
+          <span className="text-[10px] text-blue-600 font-semibold block">All Profiles</span>
         </div>
+
+        {/* Card 2: Active */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs space-y-1">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Active Accounts
+          </span>
+          <div className="text-lg font-black font-mono text-emerald-700">
+            {stats.activeCustomers}
+          </div>
+          <span className="text-[10px] text-emerald-600 font-semibold block">Verified</span>
+        </div>
+
+        {/* Card 3: New This Month */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs space-y-1">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            New This Month
+          </span>
+          <div className="text-lg font-black font-mono text-indigo-700">
+            {stats.newThisMonth}
+          </div>
+          <span className="text-[10px] text-indigo-600 font-semibold block">Recent Onboarding</span>
+        </div>
+
+        {/* Card 4: Returning */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs space-y-1">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Returning (&gt;1 bill)
+          </span>
+          <div className="text-lg font-black font-mono text-sky-700">
+            {stats.returningCustomers}
+          </div>
+          <span className="text-[10px] text-sky-600 font-semibold block">Repeat Patients</span>
+        </div>
+
+        {/* Card 5: Inactive */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs space-y-1">
+          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+            Inactive
+          </span>
+          <div className="text-lg font-black font-mono text-slate-400">
+            {stats.inactiveCustomers}
+          </div>
+          <span className="text-[10px] text-slate-400 font-semibold block">Dormant</span>
+        </div>
+
+        {/* Card 6: Total Outstanding Dues */}
+        <div className="bg-white rounded-2xl p-3.5 border border-rose-200 bg-rose-50/20 shadow-2xs space-y-1 col-span-2 sm:col-span-1 lg:col-span-1">
+          <span className="text-[10px] text-rose-700 font-bold uppercase tracking-wider block">
+            Total Udhaar Due
+          </span>
+          <div className="text-lg font-black font-mono text-rose-700">
+            ₹{stats.totalOutstanding.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          </div>
+          <span className="text-[10px] text-rose-600 font-semibold block">Pending Balance</span>
+        </div>
+
+        {/* Card 7: Total Revenue */}
+        <div className="bg-white rounded-2xl p-3.5 border border-emerald-200 bg-emerald-50/20 shadow-2xs space-y-1 col-span-2 sm:col-span-1 lg:col-span-1">
+          <span className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider block">
+            Customer Revenue
+          </span>
+          <div className="text-lg font-black font-mono text-emerald-800">
+            ₹{stats.totalRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          </div>
+          <span className="text-[10px] text-emerald-600 font-semibold block">Gross Sales</span>
+        </div>
+      </div>
+
+      {/* ── Search & Filter Controls Bar ── */}
+      <div className="bg-white rounded-3xl p-3.5 border border-slate-200/80 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        {/* Search Input */}
+        <div className="relative flex-1 min-w-[240px]">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by Customer ID, Patient Name, Mobile (e.g. 98220), or City... [/]"
+            className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none transition"
+          />
+        </div>
+
+        {/* Filter Dropdowns */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Category Filter */}
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="ALL">All Categories</option>
+            {categories.map((cat, idx) => (
+              <option key={idx} value={cat.name}>
+                {cat.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Gender Filter */}
+          <select
+            value={selectedGender}
+            onChange={(e) => setSelectedGender(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="ALL">All Genders</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+            <option value="Other">Other</option>
+          </select>
+
+          {/* Status Filter */}
+          <select
+            value={selectedStatus}
+            onChange={(e) => setSelectedStatus(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="ALL">All Status</option>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </select>
+
+          {/* Pending Due Only Checkbox */}
+          <label className="flex items-center gap-1.5 px-3 py-2 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-800 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={hasDueOnly}
+              onChange={(e) => setHasDueOnly(e.target.checked)}
+              className="w-3.5 h-3.5 rounded text-rose-600 focus:ring-rose-500"
+            />
+            <span>Pending Due Only</span>
+          </label>
+        </div>
+      </div>
+
+      {/* ── Customer Directory Table ── */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        {loading ? (
+          <div className="p-16 text-center text-slate-400">
+            <RefreshCw className="w-8 h-8 animate-spin mx-auto mb-3 text-blue-600" />
+            <p className="font-semibold text-xs">Loading customer directory...</p>
+          </div>
+        ) : customers.length === 0 ? (
+          <div className="p-16 text-center text-slate-400">
+            <Users className="w-12 h-12 mx-auto mb-3 text-slate-300 stroke-[1.5]" />
+            <p className="font-bold text-slate-700 text-sm">No Customers Found</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Try adjusting your search criteria or register a new customer profile.
+            </p>
+            <button
+              type="button"
+              onClick={handleOpenAdd}
+              className="mt-4 px-4 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold shadow-md hover:bg-blue-700 transition"
+            >
+              Add First Customer
+            </button>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <tr>
+                  <th className="py-3 px-4 w-10 text-center">
+                    <button
+                      type="button"
+                      onClick={handleSelectAll}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      {selectedIds.length === customers.length && customers.length > 0 ? (
+                        <CheckSquare className="w-4 h-4 text-blue-600" />
+                      ) : (
+                        <Square className="w-4 h-4" />
+                      )}
+                    </button>
+                  </th>
+                  <th className="py-3 px-4">Customer ID</th>
+                  <th className="py-3 px-4">Patient Name &amp; Age</th>
+                  <th className="py-3 px-4">Mobile &amp; City</th>
+                  <th className="py-3 px-4">Category</th>
+                  <th className="py-3 px-4 text-center">Invoices</th>
+                  <th className="py-3 px-4 text-right">Total Purchases</th>
+                  <th className="py-3 px-4 text-right">Outstanding Due</th>
+                  <th className="py-3 px-4 text-center">Status</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {customers.map((c) => {
+                  const cid = c.customerId || c.id;
+                  const isSelected = selectedIds.includes(cid);
+                  const isDue = (c.outstandingBalance || 0) > 0;
+                  const hasAllergies = (c.allergies && c.allergies.length > 0) || c.allergyAlert;
+
+                  return (
+                    <tr
+                      key={cid}
+                      className={`hover:bg-slate-50/80 transition ${
+                        isSelected ? 'bg-blue-50/30' : ''
+                      }`}
+                    >
+                      {/* Checkbox */}
+                      <td className="py-3 px-4 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(cid)}
+                          className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
+                        />
+                      </td>
+
+                      {/* Customer ID & Type */}
+                      <td className="py-3 px-4 font-mono">
+                        <span className="font-bold text-slate-900 block">{cid}</span>
+                        <span className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-slate-100 text-slate-600">
+                          {c.customerType || 'Regular'}
+                        </span>
+                      </td>
+
+                      {/* Patient Name & Demographics */}
+                      <td className="py-3 px-4">
+                        <div
+                          onClick={() => handleOpenProfile(c)}
+                          className="font-bold text-slate-900 hover:text-blue-600 cursor-pointer flex items-center gap-1.5"
+                          title="Click to view full dossier"
+                        >
+                          <span>{c.name || `${c.firstName || ''} ${c.lastName || ''}`.trim() || '—'}</span>
+                          {hasAllergies && (
+                            <span
+                              className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"
+                              title="Patient has documented clinical allergies!"
+                            />
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          {c.gender || '—'}{c.age ? `, ${c.age} yrs` : ''}
+                          {c.bloodGroup ? ` • ${c.bloodGroup}` : ''}
+                        </div>
+                      </td>
+
+                      {/* Mobile & City */}
+                      <td className="py-3 px-4">
+                        <div className="font-mono font-semibold text-slate-800 flex items-center gap-1">
+                          <Phone className="w-3 h-3 text-slate-400" />
+                          <span>{c.mobile || '—'}</span>
+                        </div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1 mt-0.5">
+                          <MapPin className="w-3 h-3" />
+                          <span>{c.city || c.district || 'Maharashtra'}</span>
+                        </div>
+                      </td>
+
+                      {/* Category & Discount */}
+                      <td className="py-3 px-4">
+                        <span className="font-semibold text-slate-800 block">
+                          {c.category || 'Regular'}
+                        </span>
+                        {c.discountPercent > 0 && (
+                          <span className="text-[10px] font-mono font-bold text-emerald-700">
+                            {c.discountPercent}% Discount
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Invoices Count */}
+                      <td className="py-3 px-4 text-center font-mono font-bold text-slate-700">
+                        {c.totalBills || 0}
+                      </td>
+
+                      {/* Total Purchases */}
+                      <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
+                        ₹{(c.totalPurchases || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+
+                      {/* Outstanding Due */}
+                      <td className="py-3 px-4 text-right font-mono">
+                        <span
+                          className={`font-black text-xs ${
+                            isDue ? 'text-rose-600' : 'text-slate-400'
+                          }`}
+                        >
+                          ₹{(c.outstandingBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                        {isDue && (
+                          <span className="text-[9px] text-rose-500 block font-semibold">
+                            Pending Due
+                          </span>
+                        )}
+                      </td>
+
+                      {/* Status */}
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                            c.status === 'ACTIVE' || c.status === 'Active'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {c.status || 'ACTIVE'}
+                        </span>
+                      </td>
+
+                      {/* Actions */}
+                      <td className="py-3 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          {/* Dossier Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenProfile(c)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                            title="View Patient Dossier & History"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Settle Udhaar / Payment Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenPayment(c)}
+                            className={`p-1.5 rounded-lg transition ${
+                              isDue
+                                ? 'text-rose-600 hover:bg-rose-50'
+                                : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'
+                            }`}
+                            title="Settle Customer Due Payment"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Edit Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(c)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                            title="Edit Customer Profile"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* Delete / Archive Button */}
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(c)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                            title="Archive / Remove Customer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* ── ALL MODALS (Strictly Mutually Exclusive via activeModal) ── */}
+
+      {/* 1. Add / Edit Customer Registration Form Modal */}
+      {activeModal === 'add_edit' && (
+        <CustomerModal
+          isOpen={true}
+          onClose={() => {
+            setActiveModal(null);
+            setEditingCustomer(null);
+          }}
+          customer={editingCustomer}
+          onCustomerSaved={() => {
+            fetchCustomers();
+            fetchStats();
+          }}
+        />
       )}
 
-      {/* ── Add / Edit Customer Modal ── */}
-      <CustomerModal
-        isOpen={isModalOpen}
-        onClose={() => {
-          setIsModalOpen(false);
-          setEditingCustomer(null);
-        }}
-        customer={editingCustomer}
-        doctors={doctors}
-        onSaved={() => {
-          fetchCustomers();
-        }}
-      />
+      {/* 2. Customer Dossier / Profile Modal */}
+      {activeModal === 'profile' && selectedCustomer && (
+        <CustomerProfileModal
+          isOpen={true}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedCustomer(null);
+          }}
+          customerId={selectedCustomer.customerId || selectedCustomer.id}
+          onSettlePayment={() => {
+            setActiveModal('payment');
+          }}
+        />
+      )}
+
+      {/* 3. Customer Payment / Udhaar Settlement Modal */}
+      {activeModal === 'payment' && selectedCustomer && (
+        <CustomerPaymentModal
+          isOpen={true}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedCustomer(null);
+          }}
+          customer={selectedCustomer}
+          onPaymentSuccess={() => {
+            fetchCustomers();
+            fetchStats();
+          }}
+        />
+      )}
+
+      {/* 4. Customer Import Modal */}
+      {activeModal === 'import' && (
+        <CustomerImportModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          onImportSuccess={() => {
+            fetchCustomers();
+            fetchStats();
+            fetchCategories();
+          }}
+        />
+      )}
+
+      {/* 5. Customer Export Modal */}
+      {activeModal === 'export' && (
+        <CustomerExportModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          totalCustomersCount={customers.length}
+          selectedCustomers={selectedIds}
+          currentCategory={selectedCategory}
+          currentGender={selectedGender}
+          currentStatus={selectedStatus}
+          currentHasDue={hasDueOnly}
+        />
+      )}
+
+      {/* 6. Customer Categories & Loyalty Tiers Modal */}
+      {activeModal === 'categories' && (
+        <CustomerCategoriesModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          onCategoryCreated={() => {
+            fetchCategories();
+          }}
+        />
+      )}
+
+      {/* 7. Customer Reports Modal */}
+      {activeModal === 'reports' && (
+        <CustomerReportsModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
     </div>
   );
 }

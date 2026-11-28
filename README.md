@@ -7,12 +7,13 @@ A high-performance, full-stack pharmacy point-of-sale (POS) and inventory manage
 ## 🌟 Key Features
 
 1. **Lightning-Fast POS Billing (Keyboard-Driven)**:
-   - Barcode Scanner (`F3`) and instant search (`F2`) with auto-completion.
+   - Complete global and workstation keyboard shortcut coverage — see [SHORTCUTS.md](file:///d:/Krushnajeet/Website/Medical%20Billing%20System/SHORTCUTS.md) for full guide.
+   - New Bill (`Ctrl+N`), Patient Search (`F2`), Medicine Search (`F3`), Change Quantity (`F4`), Apply Discount (`F5`), Payment Settlement (`F6`), Save Bill (`F8`), Save & Print (`F9`), Walk-in Billing (`Alt+W`), Add Row (`Alt+Insert`), Remove Row (`Alt+Delete`).
+   - Centralized Keyboard Shortcuts Center accessible via `Ctrl+/` or `?`.
    - **FEFO (First Expiry, First Out)** automatic batch selection preventing dispensing of expired medicines.
    - Real-time Subtotal, Item-level and Bill-level discounts, CGST / SGST / IGST tax calculation, and automatic rupee round-off.
    - Payment modes: **Cash**, **Card**, **UPI (with dynamic QR code)**, **Customer Credit**, and **Split Payments**.
-   - Keyboard shortcuts (`F1` New Bill, `F2` Search, `F3` Scan, `F5` Complete & Pay, `F6` Hold Bill, `F7` Recall Bill, `ESC` Clear/Cancel).
-   - Suspend & Recall held bills with local persistence.
+   - Suspend & Recall held bills (`Ctrl+H`, `Alt+H`) with local persistence.
 
 2. **Formulations & Multi-Batch Management**:
    - Master catalog: Brand Name, Generic Salt, Category, Manufacturer, Barcode, HSN, Pack Size, Schedule Categories (OTC, Rx, H1, NRx).

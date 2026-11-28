@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
 import { useBilling } from '../context/BillingContext';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import { posSound } from '../utils/sound';
 import { generateQRCodeSVG } from '../utils/qr';
 
@@ -13,6 +14,10 @@ import DaySummaryDrawer from '../components/DaySummaryDrawer';
 import CustomerSummaryModal from '../components/CustomerSummaryModal';
 import BonusProductsModal from '../components/BonusProductsModal';
 import CustomerModal from '../components/CustomerModal';
+import GlobalModalPortal from '../components/GlobalModalPortal';
+import BillingHistoryView from '../components/BillingHistoryView';
+import BillingReportsView from '../components/BillingReportsView';
+import InvoiceDetailModal from '../components/InvoiceDetailModal';
 
 import {
   Search,
@@ -49,8 +54,28 @@ import {
   Phone,
   MapPin,
   Mail,
-  Edit2
+  Edit2,
+  TrendingUp
 } from 'lucide-react';
+
+function convertNumberToIndianWords(num) {
+  if (!num || isNaN(num) || num <= 0) return 'Zero Rupees Only';
+  const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const inWords = (n) => {
+    if (n < 20) return a[n];
+    if (n < 100) return b[Math.floor(n / 10)] + (n % 10 !== 0 ? ' ' + a[n % 10] : '');
+    if (n < 1000) return inWords(Math.floor(n / 100)) + ' Hundred' + (n % 100 !== 0 ? ' and ' + inWords(n % 100) : '');
+    if (n < 100000) return inWords(Math.floor(n / 1000)) + ' Thousand' + (n % 1000 !== 0 ? ' ' + inWords(n % 1000) : '');
+    if (n < 10000000) return inWords(Math.floor(n / 100000)) + ' Lakh' + (n % 100000 !== 0 ? ' ' + inWords(n % 100000) : '');
+    return inWords(Math.floor(n / 10000000)) + ' Crore' + (n % 10000000 !== 0 ? ' ' + inWords(n % 10000000) : '');
+  };
+  const integerPart = Math.floor(num);
+  const decimalPart = Math.round((num - integerPart) * 100);
+  let words = inWords(integerPart) + ' Rupees';
+  if (decimalPart > 0) words += ' and ' + inWords(decimalPart) + ' Paise';
+  return words + ' Only';
+}
 
 export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleForPrint, onOpenAI }) {
   const {
@@ -101,15 +126,24 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
   // Keyboard Navigation: Selected Cart Item Index
   const [selectedCartIndex, setSelectedCartIndex] = useState(0);
 
+  // Mutually Exclusive Search Dropdown State: 'patient' | 'medicine' | 'doctor' | null
+  const [activeDropdown, setActiveDropdown] = useState(null);
+  const [patientSearchIndex, setPatientSearchIndex] = useState(0);
+
   // Customer smart-search state
   const [custSearch, setCustSearch] = useState('');
-  const [custDropOpen, setCustDropOpen] = useState(false);
   const custSearchRef = useRef(null);
+  const patientRowRefs = useRef([]);
+  const patientSearchContainerRef = useRef(null);
 
   // Doctor smart-search state
   const [docSearch, setDocSearch] = useState('');
-  const [docDropOpen, setDocDropOpen] = useState(false);
   const docSearchRef = useRef(null);
+  const doctorSearchContainerRef = useRef(null);
+
+  // Medicine search container & row refs
+  const medicineSearchContainerRef = useRef(null);
+  const medicineRowRefs = useRef([]);
 
   // Modals State
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
@@ -134,6 +168,26 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
   const [cashTendered, setCashTendered] = useState('');
   const [autoPrint, setAutoPrint] = useState(true);
 
+  // Top View Navigation
+  const [billingView, setBillingView] = useState('pos'); // 'pos' | 'history' | 'reports'
+
+  // Three Billing Methods State
+  const [billingMethod, setBillingMethod] = useState('method_b'); // 'method_a' (Existing) | 'method_b' (Walk-in) | 'method_c' (New Patient)
+  const [billPatientName, setBillPatientName] = useState('Walk-in Customer');
+  const [billPatientPhone, setBillPatientPhone] = useState('');
+  const [billPatientGender, setBillPatientGender] = useState('Male');
+  const [billPatientAge, setBillPatientAge] = useState('');
+  const [billPatientAddress, setBillPatientAddress] = useState('');
+  const [prescriptionRef, setPrescriptionRef] = useState('');
+
+  // Split Payment Details
+  const [splitCashAmount, setSplitCashAmount] = useState('');
+  const [splitOnlineAmount, setSplitOnlineAmount] = useState('');
+  const [splitOnlineMode, setSplitOnlineMode] = useState('UPI');
+
+  // Generated Invoice Detail
+  const [createdInvoiceDetailId, setCreatedInvoiceDetailId] = useState(null);
+
   // DOM Refs for Keyboard Control
   const searchInputRef = useRef(null);
   const barcodeInputRef = useRef(null);
@@ -146,6 +200,9 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         (c) =>
           c.name?.toLowerCase().includes(custSearch.toLowerCase()) ||
           c.mobile?.includes(custSearch) ||
+          c.alternatePhone?.includes(custSearch) ||
+          c.customerId?.toLowerCase().includes(custSearch.toLowerCase()) ||
+          (c.id && String(c.id).toLowerCase().includes(custSearch.toLowerCase())) ||
           c.address?.toLowerCase().includes(custSearch.toLowerCase())
       )
     : customers.slice(0, 8);
@@ -157,6 +214,27 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
           d.specialization?.toLowerCase().includes(docSearch.toLowerCase())
       )
     : doctors.slice(0, 6);
+
+  // Reset highlighted patient index when search changes
+  useEffect(() => {
+    setPatientSearchIndex(0);
+  }, [custSearch]);
+
+  // Click-outside listener: closes active search dropdown
+  useEffect(() => {
+    const handlePointerDownOutside = (e) => {
+      const isInsidePatient = patientSearchContainerRef.current?.contains(e.target);
+      const isInsideMedicine = medicineSearchContainerRef.current?.contains(e.target);
+      const isInsideDoctor = doctorSearchContainerRef.current?.contains(e.target);
+
+      if (!isInsidePatient && !isInsideMedicine && !isInsideDoctor) {
+        setActiveDropdown(null);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDownOutside);
+    return () => document.removeEventListener('pointerdown', handlePointerDownOutside);
+  }, []);
 
   // Auto-focus search on mount
   useEffect(() => {
@@ -216,12 +294,136 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
     setSearchIndex(0);
   }, [searchQuery, medicines]);
 
+  // Patient Smart Search Selection (Mouse or Keyboard Enter)
+  const handleSelectCustomer = (c) => {
+    if (!c) return;
+    posSound.playClick();
+    setCustomer(c);
+    setCustSearch('');
+    setActiveDropdown(null);
+    setBillPatientName(c.name || '');
+    setBillPatientPhone(c.mobile || '');
+    setBillPatientGender(c.gender || 'Male');
+    setBillPatientAge(c.age || '');
+    setBillPatientAddress(c.address || '');
+    if (c.doctorName) {
+      const matchedDoc = doctors.find((d) =>
+        c.doctorName.toLowerCase().includes(d.name.toLowerCase())
+      );
+      if (matchedDoc) setDoctor(matchedDoc);
+    }
+    // Auto move focus to Medicine Search field immediately
+    setTimeout(() => {
+      setActiveDropdown('medicine');
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    }, 50);
+  };
+
+  // Keyboard navigation for Patient Search input
+  const handlePatientSearchKeyDown = (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'a') return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setActiveDropdown(null);
+      return;
+    }
+    if (activeDropdown !== 'patient') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        setActiveDropdown('patient');
+      }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (filteredCustomers.length > 0) {
+        setPatientSearchIndex((prev) => {
+          const next = (prev + 1) % filteredCustomers.length;
+          patientRowRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+          return next;
+        });
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (filteredCustomers.length > 0) {
+        setPatientSearchIndex((prev) => {
+          const next = (prev - 1 + filteredCustomers.length) % filteredCustomers.length;
+          patientRowRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+          return next;
+        });
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (filteredCustomers.length > 0 && filteredCustomers[patientSearchIndex]) {
+        handleSelectCustomer(filteredCustomers[patientSearchIndex]);
+      } else if (filteredCustomers.length === 0) {
+        setBillingMethod('method_c');
+        setActiveDropdown(null);
+      }
+    } else if (e.key === 'Tab') {
+      setActiveDropdown(null);
+    }
+  };
+
+  // Keyboard navigation for Medicine Search input
+  const handleMedicineSearchKeyDown = (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'a') return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setSearchQuery('');
+      setSearchResults([]);
+      setActiveDropdown(null);
+      return;
+    }
+    if (searchResults.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearchIndex((prev) => {
+          const next = (prev + 1) % searchResults.length;
+          medicineRowRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+          return next;
+        });
+        return;
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearchIndex((prev) => {
+          const next = (prev - 1 + searchResults.length) % searchResults.length;
+          medicineRowRefs.current[next]?.scrollIntoView({ block: 'nearest' });
+          return next;
+        });
+        return;
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (searchResults[searchIndex]) {
+          handleSelectMedicine(searchResults[searchIndex]);
+        }
+        return;
+      }
+    }
+    if (e.key === 'Tab') {
+      setActiveDropdown(null);
+    }
+  };
+
   // Add medicine to cart with automatic keyboard workflow
   const handleSelectMedicine = (med) => {
+    if (!med) return;
     posSound.playScan();
     // Find earliest expiring non-expired batch for this medicine (FEFO)
+    const today = new Date().toISOString().split('T')[0];
     const medBatches = batches.filter(
-      (b) => (b.medicineId === med.id || b.medicineId === med.medicineId) && b.quantity > 0
+      (b) =>
+        (b.medicineId === med.id || b.medicineId === med.medicineId) &&
+        b.quantity > 0 &&
+        (!b.expiryDate || b.expiryDate >= today)
     );
     medBatches.sort((a, b) => (a.expiryDate || '9999').localeCompare(b.expiryDate || '9999'));
     const fefoBatch = medBatches[0] || null;
@@ -230,6 +432,7 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
     setLastAddedMedicine(med);
     setSearchQuery('');
     setSearchResults([]);
+    setActiveDropdown(null);
 
     // Immediately select the new row and focus its Qty input for zero-latency keyboard editing
     const newIdx = cartItems.length;
@@ -242,17 +445,28 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
     }, 50);
   };
 
-  // Quick 1-Click Cash Checkout (Alt + P / Alt + F3)
+  // Quick 1-Click Cash Checkout (F8 / Alt + P / Alt + F3)
   const handleQuickCashCheckout = async () => {
-    if (cartItems.length === 0) return;
+    if (cartItems.length === 0 || loadingCheckout) return;
     setLoadingCheckout(true);
     try {
+      const stored = localStorage.getItem('aarogyam_user');
+      const u = stored ? JSON.parse(stored) : { username: 'admin' };
+      const pharmacist = u.fullName || u.username || 'Admin Pharmacist';
+
       const payload = {
-        customerId: customer?.id || customer?.customerId || null,
-        customerName: customer?.name || 'Walk-in Customer',
-        customerPhone: customer?.mobile || customer?.phone || '',
-        doctorName: doctor?.name || 'Dr. Self / Counter Sale',
-        paymentMode: 'Cash',
+        patientType: billingMethod === 'method_a' ? 'REGISTERED' : 'WALK_IN',
+        customerId: billingMethod === 'method_a' ? (customer?.id || customer?.customerId || null) : null,
+        patientId: billingMethod === 'method_a' ? (customer?.id || customer?.customerId || null) : null,
+        customerName: billPatientName || customer?.name || 'Walk-in Customer',
+        customerPhone: billPatientPhone || customer?.mobile || '',
+        customerAddress: billPatientAddress || customer?.address || '',
+        patientGender: billPatientGender || customer?.gender || 'Male',
+        patientAge: billPatientAge || customer?.age || '',
+        prescriptionRef: prescriptionRef || '',
+        pharmacistName: pharmacist,
+        doctorName: doctor?.name ? `Dr. ${doctor.name}` : (doctor || 'Dr. Self / Counter Sale'),
+        paymentMode: 'CASH',
         subtotal: subtotal,
         discountAmount: totalDiscount,
         discountPercent: billDiscountPercent,
@@ -264,13 +478,18 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         items: cartItems.map((item) => ({
           medicineId: item.medicineId || item.id,
           medicineName: item.medicineName || item.name,
+          genericName: item.genericName || '',
           batchId: item.batchId || null,
           batchNumber: item.batchNumber || 'BAT-001',
           expiryDate: item.expiryDate || '2027-12-31',
           quantity: item.quantity,
           unitPrice: item.unitPrice,
+          mrp: item.mrp || item.unitPrice,
           discountPercent: item.discountPercent || 0,
           gstRate: item.gstRate || 0,
+          packSize: item.packSize || '10s',
+          unit: item.unit || 'Strip',
+          scheduleCategory: item.scheduleCategory || 'OTC',
           lineTotal: item.lineTotal || (item.quantity * item.unitPrice)
         }))
       };
@@ -279,7 +498,11 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         posSound.playSuccess();
         clearCart();
         setIsCheckoutModalOpen(false);
-        onSelectSaleForPrint && onSelectSaleForPrint(res.sale);
+        if (autoPrint && onSelectSaleForPrint) {
+          onSelectSaleForPrint(res.sale);
+        } else {
+          setCreatedInvoiceDetailId(res.sale.invoiceNumber || res.sale.id);
+        }
       }
     } catch (err) {
       posSound.playWarning();
@@ -289,35 +512,69 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
     }
   };
 
-  // Complete Standard Checkout
-  const handleCompleteSale = async () => {
+  // Complete Standard Checkout (supports Method C: Create Bill Only vs Create Patient & Bill)
+  const handleCompleteSale = async (createPatient = false) => {
     if (cartItems.length === 0) return;
+    if (billingMethod === 'method_c' && createPatient && !billPatientName.trim()) {
+      alert('Patient name is required to create a patient profile.');
+      return;
+    }
+
     setLoadingCheckout(true);
     try {
+      const stored = localStorage.getItem('aarogyam_user');
+      const u = stored ? JSON.parse(stored) : { username: 'admin' };
+      const pharmacist = u.fullName || u.username || 'Admin Pharmacist';
+
+      let actualPaid = Number(paidAmount);
+      if (paymentMode === 'CREDIT') {
+        actualPaid = 0.0;
+      } else if (paymentMode === 'SPLIT') {
+        actualPaid = (parseFloat(splitCashAmount) || 0) + (parseFloat(splitOnlineAmount) || 0);
+      } else if (!actualPaid && actualPaid !== 0) {
+        actualPaid = grandTotal;
+      }
+
       const salePayload = {
-        customerId: customer?.id || customer?.customerId || null,
-        customerName: customer?.name || 'Walk-in Customer',
-        customerPhone: customer?.mobile || customer?.phone || '',
-        doctorName: doctor?.name || 'Dr. Self / Counter Sale',
-        paymentMode: paymentMode || 'Cash',
+        patientType: (billingMethod === 'method_a' || (billingMethod === 'method_c' && createPatient)) ? 'REGISTERED' : 'WALK_IN',
+        customerId: billingMethod === 'method_a' ? (customer?.id || customer?.customerId || null) : null,
+        patientId: billingMethod === 'method_a' ? (customer?.id || customer?.customerId || null) : null,
+        customerName: billPatientName || customer?.name || 'Walk-in Customer',
+        customerPhone: billPatientPhone || customer?.mobile || '',
+        customerAddress: billPatientAddress || customer?.address || '',
+        patientGender: billPatientGender || customer?.gender || 'Male',
+        patientAge: billPatientAge || customer?.age || '',
+        createCustomerProfile: billingMethod === 'method_c' && createPatient,
+        prescriptionRef: prescriptionRef || '',
+        pharmacistName: pharmacist,
+        doctorName: doctor?.name ? `Dr. ${doctor.name}` : (doctor || 'Dr. Self / Counter Sale'),
+        paymentMode: paymentMode || 'CASH',
+        splitCashAmount: paymentMode === 'SPLIT' ? parseFloat(splitCashAmount) || 0 : undefined,
+        splitOnlineAmount: paymentMode === 'SPLIT' ? parseFloat(splitOnlineAmount) || 0 : undefined,
+        splitOnlineMode: paymentMode === 'SPLIT' ? splitOnlineMode : undefined,
         subtotal: subtotal,
         discountAmount: totalDiscount,
         discountPercent: billDiscountPercent,
         taxAmount: totalTax,
         roundOff: roundOff,
         grandTotal: grandTotal,
-        paidAmount: Number(paidAmount) || grandTotal,
+        paidAmount: actualPaid,
         notes: isPerforma ? 'PERFORMA / ESTIMATE INVOICE' : notes || '',
         items: cartItems.map((item) => ({
           medicineId: item.medicineId || item.id,
           medicineName: item.medicineName || item.name,
+          genericName: item.genericName || '',
           batchId: item.batchId || null,
           batchNumber: item.batchNumber || 'BAT-001',
           expiryDate: item.expiryDate || '2027-12-31',
           quantity: item.quantity,
           unitPrice: item.unitPrice,
+          mrp: item.mrp || item.unitPrice,
           discountPercent: item.discountPercent || 0,
           gstRate: item.gstRate || 0,
+          packSize: item.packSize || '10s',
+          unit: item.unit || 'Strip',
+          scheduleCategory: item.scheduleCategory || 'OTC',
           lineTotal: item.lineTotal || (item.quantity * item.unitPrice)
         }))
       };
@@ -329,6 +586,8 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         setIsCheckoutModalOpen(false);
         if (autoPrint && onSelectSaleForPrint) {
           onSelectSaleForPrint(res.sale);
+        } else {
+          setCreatedInvoiceDetailId(res.sale.invoiceNumber || res.sale.id);
         }
       }
     } catch (err) {
@@ -375,262 +634,175 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
     : [];
 
   // =========================================================================
-  // 100% KEYBOARD DISPATCHER (RETAIL PLATINUM SHORT KEYS FULL COVERAGE)
+  // CENTRALIZED BILLING SHORTCUTS REGISTRATION
   // =========================================================================
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // 1. New Bill / Reset Voucher: F11 or Ctrl+F11
-      if (e.key === 'F11' || (e.ctrlKey && e.key === 'F11')) {
-        e.preventDefault();
+  useContextShortcuts(
+    'billing',
+    {
+      'billing.new_bill': () => {
+        if (!isCheckoutModalOpen) {
+          posSound.playClick();
+          clearCart();
+          setCustomer(null);
+          setBillPatientName('');
+          setBillPatientPhone('');
+          setBillPatientAddress('');
+          setSearchQuery('');
+          setSearchResults([]);
+          setCustSearch('');
+          setActiveDropdown('patient');
+          custSearchRef.current?.focus();
+          custSearchRef.current?.select();
+        }
+      },
+      'billing.patient_search': () => {
         posSound.playClick();
-        clearCart();
-        searchInputRef.current?.focus();
-        return;
-      }
-
-      // 2. Product Search: Ctrl+L or F8
-      if ((e.ctrlKey && (e.key === 'l' || e.key === 'L')) || (e.key === 'F8' && !e.altKey && !e.ctrlKey)) {
-        e.preventDefault();
+        setBillingMethod('method_a');
+        setActiveDropdown('patient');
+        custSearchRef.current?.focus();
+        custSearchRef.current?.select();
+      },
+      'billing.medicine_search': () => {
         posSound.playClick();
+        setActiveDropdown('medicine');
         searchInputRef.current?.focus();
-        return;
-      }
-
-      // 3. Continue Search: Ctrl+K
-      if (e.ctrlKey && (e.key === 'k' || e.key === 'K') && !e.altKey) {
-        e.preventDefault();
-        setSearchQuery('');
-        searchInputRef.current?.focus();
-        return;
-      }
-
-      // 4. Barcode Scan: F3
-      if (e.key === 'F3' && !e.altKey) {
-        e.preventDefault();
-        barcodeInputRef.current?.focus();
-        return;
-      }
-
-      // 5. Checkout & Pay: F5
-      if (e.key === 'F5') {
-        e.preventDefault();
+        searchInputRef.current?.select();
+      },
+      'billing.change_qty': () => {
         if (cartItems.length > 0) {
           posSound.playClick();
-          setIsCheckoutModalOpen(true);
+          const idx = selectedCartIndex >= 0 ? selectedCartIndex : cartItems.length - 1;
+          qtyInputRefs.current[idx]?.focus();
+          qtyInputRefs.current[idx]?.select();
         }
-        return;
-      }
-
-      // 6. Direct Save Bill & Print: Alt + F3
-      if (e.altKey && e.key === 'F3') {
-        e.preventDefault();
-        handleQuickCashCheckout();
-        return;
-      }
-
-      // 7. Save Bill as Cash Bill: Alt + P
-      if (e.altKey && (e.key === 'p' || e.key === 'P')) {
-        e.preventDefault();
-        handleQuickCashCheckout();
-        return;
-      }
-
-      // 8. Auto Adjust Sale Qty: Alt + A
-      if (e.altKey && (e.key === 'a' || e.key === 'A')) {
-        e.preventDefault();
-        if (cartItems.length > 0 && selectedCartIndex >= 0) {
-          posSound.playClick();
-          qtyInputRefs.current[selectedCartIndex]?.focus();
-          qtyInputRefs.current[selectedCartIndex]?.select();
-        }
-        return;
-      }
-
-      // 9. Counter Sale Discount: Alt + B
-      if (e.altKey && (e.key === 'b' || e.key === 'B')) {
-        e.preventDefault();
+      },
+      'billing.apply_discount': () => {
         posSound.playClick();
         discountInputRef.current?.focus();
         discountInputRef.current?.select();
-        return;
-      }
-
-      // 10. Clear Current Customer: Alt + C
-      if (e.altKey && (e.key === 'c' || e.key === 'C')) {
-        e.preventDefault();
-        posSound.playClick();
-        if (customer) {
-          setCustomer(null);
-        } else {
-          setEditingCustomer(null);
-          setIsNewCustomerModalOpen(true);
+      },
+      'billing.open_payment': () => {
+        if (cartItems.length > 0) {
+          posSound.playClick();
+          setActiveDropdown(null);
+          setIsCheckoutModalOpen(true);
         }
-        return;
-      }
-
-      // 11. Delete Product: Alt + D or Delete key (when not in search input)
-      if ((e.altKey && (e.key === 'd' || e.key === 'D')) || (e.key === 'Delete' && document.activeElement !== searchInputRef.current)) {
-        e.preventDefault();
+      },
+      'billing.preview_bill': () => {
+        if (cartItems.length > 0) {
+          posSound.playClick();
+          setActiveDropdown(null);
+          setIsCheckoutModalOpen(true);
+        } else {
+          onOpenHeldBills && onOpenHeldBills();
+        }
+      },
+      'billing.save_bill': () => {
+        if (cartItems.length > 0 && !loadingCheckout && !isCheckoutModalOpen) {
+          posSound.playClick();
+          setActiveDropdown(null);
+          setAutoPrint(false);
+          handleQuickCashCheckout();
+        }
+      },
+      'billing.save_and_print': () => {
+        if (cartItems.length > 0 && !loadingCheckout && !isCheckoutModalOpen) {
+          posSound.playClick();
+          setActiveDropdown(null);
+          setAutoPrint(true);
+          handleQuickCashCheckout();
+        }
+      },
+      'billing.walkin_billing': () => {
+        posSound.playClick();
+        setBillingMethod('method_b');
+        setCustomer(null);
+        setBillPatientName('Walk-in Customer');
+        setActiveDropdown('medicine');
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      },
+      'billing.add_row': () => {
+        posSound.playClick();
+        setActiveDropdown('medicine');
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      },
+      'billing.remove_row': () => {
         if (cartItems.length > 0 && selectedCartIndex >= 0 && selectedCartIndex < cartItems.length) {
           posSound.playWarning();
           removeItem(selectedCartIndex);
         }
-        return;
-      }
-
-      // 12. Repeat Last Sale Product: Alt + R
-      if (e.altKey && (e.key === 'r' || e.key === 'R') && !e.ctrlKey) {
-        e.preventDefault();
-        if (lastAddedMedicine) {
-          handleSelectMedicine(lastAddedMedicine);
+      },
+      'billing.batch_picker': () => {
+        if (cartItems.length > 0 && activeSelectedMedicine) {
+          posSound.playClick();
+          setActiveDropdown(null);
+          setIsBatchPickerOpen(true);
         }
-        return;
-      }
-
-      // 13. Tax Bifurcation: Alt + T
-      if (e.altKey && (e.key === 't' || e.key === 'T')) {
-        e.preventDefault();
+      },
+      'billing.tax_bifurcation': () => {
         posSound.playClick();
+        setActiveDropdown(null);
         setIsTaxBifurcationOpen(true);
-        return;
-      }
-
-      // 14. Clear All Tables: Ctrl + C
-      if (e.ctrlKey && (e.key === 'c' || e.key === 'C') && !e.altKey) {
-        if (cartItems.length > 0 && document.activeElement !== searchInputRef.current) {
-          e.preventDefault();
-          if (window.confirm('Clear all items from current bill table?')) {
-            posSound.playWarning();
-            clearCart();
-            searchInputRef.current?.focus();
-          }
-        }
-        return;
-      }
-
-      // 15. Product Information: Ctrl + I
-      if (e.ctrlKey && (e.key === 'i' || e.key === 'I')) {
-        e.preventDefault();
+      },
+      'billing.product_info': () => {
         posSound.playClick();
         const target = activeSelectedMedicine || lastAddedMedicine || medicines[0];
         setSelectedInfoMed(target);
+        setActiveDropdown(null);
         setIsProductInfoOpen(true);
-        return;
-      }
-
-      // 16. Cash & Sale Summary: Ctrl + T
-      if (e.ctrlKey && (e.key === 't' || e.key === 'T')) {
-        e.preventDefault();
-        posSound.playClick();
-        setIsDaySummaryOpen(true);
-        return;
-      }
-
-      // 17. Check User Name: Ctrl + U
-      if (e.ctrlKey && (e.key === 'u' || e.key === 'U')) {
-        e.preventDefault();
-        const stored = localStorage.getItem('aarogyam_user');
-        const u = stored ? JSON.parse(stored) : { username: 'admin', role: 'pharmacist' };
-        setActiveUserToast(`Active Terminal Cashier: ${u.fullName || u.username} [${u.role?.toUpperCase() || 'PHARMACIST'}]`);
-        setTimeout(() => setActiveUserToast(''), 4000);
-        return;
-      }
-
-      // 18. Current Customer Item Summary: Ctrl + F10
-      if (e.ctrlKey && e.key === 'F10') {
-        e.preventDefault();
-        posSound.playClick();
-        setIsCustomerSummaryOpen(true);
-        return;
-      }
-
-      // 19. Performa Invoice Toggle: Ctrl + F12
-      if (e.ctrlKey && e.key === 'F12') {
-        e.preventDefault();
+      },
+      'billing.hold_bill': () => {
+        if (cartItems.length > 0) {
+          posSound.playClick();
+          holdBill();
+          setActiveDropdown('medicine');
+          searchInputRef.current?.focus();
+        }
+      },
+      'billing.recall_held': () => {
+        onOpenHeldBills && onOpenHeldBills();
+      },
+      'billing.performa_toggle': () => {
         posSound.playClick();
         setIsPerforma((prev) => !prev);
         setActiveUserToast(!isPerforma ? 'Mode: PERFORMA / ESTIMATE INVOICE' : 'Mode: OFFICIAL GST TAX INVOICE');
         setTimeout(() => setActiveUserToast(''), 3000);
-        return;
       }
+    },
+    [
+      cartItems,
+      selectedCartIndex,
+      activeSelectedMedicine,
+      lastAddedMedicine,
+      medicines,
+      customer,
+      isPerforma,
+      loadingCheckout,
+      isCheckoutModalOpen,
+      clearCart,
+      holdBill,
+      removeItem,
+      onOpenHeldBills
+    ]
+  );
 
-      // 20. Batch / Expiry / MRP Picker: F2
-      if (e.key === 'F2') {
-        e.preventDefault();
-        if (cartItems.length > 0 && activeSelectedMedicine) {
-          posSound.playClick();
-          setIsBatchPickerOpen(true);
-        } else {
-          searchInputRef.current?.focus();
+  // Local interactive keyboard navigation (Cart table navigation, Escape)
+  useEffect(() => {
+    const handleLocalKeyDown = (e) => {
+      // 1. If an active search dropdown is open, let its dedicated handler control keys
+      if (activeDropdown !== null) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setActiveDropdown(null);
         }
         return;
       }
 
-      // 21. Save Regular Medicine Kit: Alt + F + G or Alt + G
-      if (e.altKey && (e.key === 'g' || e.key === 'G') && !e.ctrlKey) {
-        e.preventDefault();
-        posSound.playClick();
-        setRegularKitsMode('save');
-        setIsRegularKitsOpen(true);
-        return;
-      }
-
-      // 22. View Bonus Products: Alt + F + U or Alt + U
-      if (e.altKey && (e.key === 'u' || e.key === 'U') && !e.ctrlKey) {
-        e.preventDefault();
-        posSound.playClick();
-        setIsBonusProductsOpen(true);
-        return;
-      }
-
-      // 23. Hold Bill: F6
-      if (e.key === 'F6') {
-        e.preventDefault();
-        if (cartItems.length > 0) {
-          posSound.playClick();
-          holdBill();
-          searchInputRef.current?.focus();
-        }
-        return;
-      }
-
-      // 24. Recall Held Bills: F7
-      if (e.key === 'F7' && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        onOpenHeldBills && onOpenHeldBills();
-        return;
-      }
-
-      // Open Navigation Menu Bar: Ctrl + M
-      if (e.ctrlKey && (e.key === 'm' || e.key === 'M' || e.code === 'KeyM')) {
-        e.preventDefault();
-        posSound.playClick();
-        onOpenMenu && onOpenMenu();
-        return;
-      }
-
-      // 25. Search Dropdown Arrow Navigation
-      if (searchResults.length > 0) {
-        if (e.key === 'ArrowDown') {
-          e.preventDefault();
-          setSearchIndex((prev) => (prev + 1) % searchResults.length);
-          return;
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault();
-          setSearchIndex((prev) => (prev - 1 + searchResults.length) % searchResults.length);
-          return;
-        } else if (e.key === 'Enter') {
-          e.preventDefault();
-          if (searchResults[searchIndex]) {
-            handleSelectMedicine(searchResults[searchIndex]);
-          }
-          return;
-        }
-      }
-
-      // 26. Cart Table Arrow Navigation (when not in search results and outside input typing)
+      // 2. Cart Table Arrow Navigation & Quick Qty Stepper
       const isInputFocused = ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName);
-      if (cartItems.length > 0 && (!isInputFocused || document.activeElement === searchInputRef.current && !searchQuery.trim())) {
+      if (cartItems.length > 0 && (!isInputFocused || (document.activeElement === searchInputRef.current && !searchQuery.trim()))) {
         if (e.key === 'ArrowDown') {
           e.preventDefault();
           setSelectedCartIndex((prev) => (prev + 1) % cartItems.length);
@@ -650,7 +822,7 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         }
       }
 
-      // 27. Escape: Close any open modal or clear search
+      // 3. Escape: Close any open dialog or clear search dropdown
       if (e.key === 'Escape') {
         setIsCheckoutModalOpen(false);
         setIsNewCustomerModalOpen(false);
@@ -663,37 +835,19 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         setIsCustomerSummaryOpen(false);
         setIsBonusProductsOpen(false);
         setSearchResults([]);
+        setActiveDropdown(null);
         searchInputRef.current?.focus();
       }
     };
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleLocalKeyDown);
+    return () => window.removeEventListener('keydown', handleLocalKeyDown);
   }, [
+    activeDropdown,
     cartItems,
     selectedCartIndex,
-    searchResults,
-    searchIndex,
     searchQuery,
-    lastAddedMedicine,
-    activeSelectedMedicine,
-    subtotal,
-    totalDiscount,
-    billDiscountPercent,
-    totalTax,
-    roundOff,
-    grandTotal,
-    customer,
-    doctor,
-    notes,
-    isPerforma,
-    paymentMode,
-    medicines,
-    batches,
-    holdBill,
-    clearCart,
-    onOpenHeldBills,
-    onOpenMenu
+    updateQuantity
   ]);
 
   const handleLoadKitItems = (kitItems) => {
@@ -735,421 +889,673 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         </div>
       )}
 
-      {/* Top Station Header / Customer & Voucher Metadata Strip */}
-      <div className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-4 py-3 shrink-0 shadow-2xs">
+      {/* Top Station View Switcher Header */}
+      <div className="bg-white border-b border-slate-200/90 px-4 py-2 shrink-0 flex items-center justify-between shadow-2xs">
+        <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          <button
+            type="button"
+            onClick={() => setBillingView('pos')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+              billingView === 'pos'
+                ? 'bg-white text-teal-800 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Receipt className="w-3.5 h-3.5 text-teal-600" />
+            <span>POS Counter (Billing)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBillingView('history')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+              billingView === 'history'
+                ? 'bg-white text-teal-800 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <History className="w-3.5 h-3.5 text-teal-600" />
+            <span>Invoices & History</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setBillingView('reports')}
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+              billingView === 'reports'
+                ? 'bg-white text-teal-800 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5 text-teal-600" />
+            <span>Billing Reports & Analytics</span>
+          </button>
+        </div>
 
-        {/* ── Row 1: Customer Smart Search + Doctor + Barcode + Bill Type ── */}
-        <div className="flex flex-wrap items-start gap-3">
-
-          {/* ── Customer Smart Search Block ── */}
-          <div className="flex-1 min-w-[260px] max-w-[480px]">
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1 ml-0.5">
-              Patient / Customer
-            </label>
-            <div className="relative">
-              {/* Search Input */}
-              <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all ${
-                customer
-                  ? 'bg-emerald-50 border-emerald-300 ring-1 ring-emerald-200'
-                  : custDropOpen
-                  ? 'bg-white border-emerald-400 ring-2 ring-emerald-500/20'
-                  : 'bg-slate-50 border-slate-200 hover:border-slate-300'
-              }`}>
-                <User className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <input
-                  ref={custSearchRef}
-                  type="text"
-                  value={customer ? customer.name : custSearch}
-                  onChange={(e) => {
-                    if (customer) {
-                      setCustomer(null);
-                      setCustSearch(e.target.value);
-                    } else {
-                      setCustSearch(e.target.value);
-                    }
-                    setCustDropOpen(true);
-                  }}
-                  onFocus={() => setCustDropOpen(true)}
-                  onBlur={() => setTimeout(() => setCustDropOpen(false), 180)}
-                  placeholder="Type name, phone or address..."
-                  className="flex-1 bg-transparent text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none min-w-0"
-                />
-                {customer && (
-                  <button
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => { setCustomer(null); setCustSearch(''); custSearchRef.current?.focus(); }}
-                    className="text-slate-400 hover:text-rose-500 transition shrink-0"
-                    title="Clear customer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Dropdown Results */}
-              {custDropOpen && !customer && (
-                <div className="absolute left-0 right-0 mt-1 bg-white rounded-xl shadow-2xl border border-slate-200 max-h-56 overflow-y-auto z-40 animate-scale-in">
-                  {filteredCustomers.length === 0 ? (
-                    <div className="px-4 py-3 text-xs text-slate-400 flex flex-col items-center gap-2">
-                      <span>No customer found</span>
-                      <button
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setEditingCustomer(null);
-                          setCustDropOpen(false);
-                          setIsNewCustomerModalOpen(true);
-                        }}
-                        className="text-emerald-600 font-bold hover:underline"
-                      >+ Add New Customer</button>
-                    </div>
-                  ) : (
-                    <>
-                      {filteredCustomers.map((c) => (
-                        <div
-                          key={c.id}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            setCustomer(c);
-                            setCustSearch('');
-                            setCustDropOpen(false);
-                            if (c.doctorName) {
-                              const matchedDoc = doctors.find((d) =>
-                                c.doctorName.toLowerCase().includes(d.name.toLowerCase())
-                              );
-                              if (matchedDoc) setDoctor(matchedDoc);
-                            }
-                          }}
-                          className="px-3 py-2.5 cursor-pointer hover:bg-emerald-50 transition flex items-center gap-3 border-b border-slate-50 last:border-0"
-                        >
-                          <div className="w-7 h-7 rounded-lg bg-emerald-100 text-emerald-700 font-bold text-xs flex items-center justify-center uppercase shrink-0">
-                            {c.name?.charAt(0) || 'C'}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="font-bold text-slate-900 text-xs truncate">{c.name}</div>
-                            <div className="text-[10px] text-slate-500 flex gap-2 flex-wrap">
-                              {c.mobile && <span>📞 {c.mobile}</span>}
-                              {c.address && <span className="truncate">📍 {c.address}</span>}
-                              {c.doctorName && <span className="text-blue-600 font-medium">🩺 {c.doctorName}</span>}
-                            </div>
-                          </div>
-                          {Number(c.outstandingBalance || 0) > 0 && (
-                            <span className="text-[10px] font-mono font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 shrink-0">
-                              ₹{Number(c.outstandingBalance).toFixed(0)}
-                            </span>
-                          )}
-                        </div>
-                      ))}
-                      <div
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setEditingCustomer(null);
-                          setCustDropOpen(false);
-                          setIsNewCustomerModalOpen(true);
-                        }}
-                        className="px-3 py-2 text-center text-xs font-bold text-emerald-600 hover:bg-emerald-50 cursor-pointer border-t border-slate-100"
-                      >
-                        + Register New Customer
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* ── Customer Info Pills (shown after selection) ── */}
-            {customer && (
-              <div className="mt-1.5 flex flex-wrap gap-1.5">
-                {customer.mobile && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full">
-                    <Phone className="w-3 h-3" /> {customer.mobile}
-                  </span>
-                )}
-                {(customer.address || customer.city) && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-violet-50 text-violet-700 border border-violet-200 px-2 py-0.5 rounded-full">
-                    <MapPin className="w-3 h-3" /> {customer.address || customer.city}
-                  </span>
-                )}
-                {customer.doctorName && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded-full">
-                    <Stethoscope className="w-3 h-3" /> {customer.doctorName}
-                  </span>
-                )}
-                {customer.email && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-50 text-slate-600 border border-slate-200 px-2 py-0.5 rounded-full">
-                    <Mail className="w-3 h-3" /> {customer.email}
-                  </span>
-                )}
-                {Number(customer.outstandingBalance || 0) > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-amber-50 text-amber-800 border border-amber-300 px-2 py-0.5 rounded-full">
-                    Bal: ₹{Number(customer.outstandingBalance).toFixed(0)}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setIsCustomerSummaryOpen(true)}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2 py-0.5 rounded-full hover:bg-emerald-100 transition"
-                  title="View customer history"
-                >
-                  <Info className="w-3 h-3" /> History
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingCustomer(customer);
-                    setIsNewCustomerModalOpen(true);
-                  }}
-                  className="inline-flex items-center gap-1 text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-full hover:bg-slate-200 transition"
-                  title="Edit customer details"
-                >
-                  <Edit2 className="w-3 h-3 text-slate-600" /> Edit
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* ── Doctor Smart Search Block ── */}
-          <div className="min-w-[200px] max-w-[260px]">
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1 ml-0.5">
-              Referred By (Doctor)
-            </label>
-            <div className="relative">
-              <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all ${
-                doctor
-                  ? 'bg-sky-50 border-sky-300 ring-1 ring-sky-200'
-                  : docDropOpen
-                  ? 'bg-white border-sky-400 ring-2 ring-sky-500/20'
-                  : 'bg-slate-50 border-slate-200 hover:border-slate-300'
-              }`}>
-                <Stethoscope className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <input
-                  ref={docSearchRef}
-                  type="text"
-                  value={doctor ? `Dr. ${doctor.name}` : docSearch}
-                  onChange={(e) => {
-                    if (doctor) {
-                      setDoctor(null);
-                      setDocSearch(e.target.value);
-                    } else {
-                      setDocSearch(e.target.value);
-                    }
-                    setDocDropOpen(true);
-                  }}
-                  onFocus={() => setDocDropOpen(true)}
-                  onBlur={() => setTimeout(() => setDocDropOpen(false), 180)}
-                  placeholder="OTC / Self..."
-                  className="flex-1 bg-transparent text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none min-w-0"
-                />
-                {doctor && (
-                  <button
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => { setDoctor(null); setDocSearch(''); docSearchRef.current?.focus(); }}
-                    className="text-slate-400 hover:text-rose-500 transition shrink-0"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-              {docDropOpen && !doctor && (
-                <div className="absolute left-0 right-0 mt-1 bg-white rounded-xl shadow-2xl border border-slate-200 max-h-48 overflow-y-auto z-40 animate-scale-in">
-                  <div
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => { setDoctor(null); setDocSearch(''); setDocDropOpen(false); }}
-                    className="px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50 cursor-pointer border-b border-slate-100"
-                  >
-                    OTC / Self / Counter Sale
-                  </div>
-                  {filteredDoctors.length === 0 ? (
-                    <div className="px-4 py-2 text-xs text-slate-400 text-center">No doctor found</div>
-                  ) : (
-                    filteredDoctors.map((d) => (
-                      <div
-                        key={d.id}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => { setDoctor(d); setDocSearch(''); setDocDropOpen(false); }}
-                        className="px-3 py-2 cursor-pointer hover:bg-sky-50 transition border-b border-slate-50 last:border-0"
-                      >
-                        <div className="font-bold text-slate-900 text-xs">Dr. {d.name}</div>
-                        {d.specialization && (
-                          <div className="text-[10px] text-slate-400">{d.specialization}</div>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-            {doctor && (
-              <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                {doctor.specialization && (
-                  <span className="text-[10px] text-sky-700 bg-sky-50 px-2 py-0.5 rounded-full font-bold border border-sky-200">
-                    {doctor.specialization}
-                  </span>
-                )}
-                {doctor.generalFee && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      addItem({
-                        id: `consultation-${doctor.id || doctor.doctorId || Date.now()}`,
-                        name: `Doctor Consultation - Dr. ${doctor.name}`,
-                        genericName: `${doctor.specialization || 'OPD'} Consultation Fee`,
-                        sellingPrice: Number(doctor.generalFee),
-                        unitPrice: Number(doctor.generalFee),
-                        mrp: Number(doctor.generalFee),
-                        quantity: 1,
-                        gstRate: 0
-                      });
-                      posSound.playSuccess();
-                    }}
-                    className="text-[10px] bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 px-2 py-0.5 rounded-full font-extrabold transition active:scale-95 flex items-center gap-1 shadow-2xs"
-                    title="Add doctor's consultation charge directly into invoice"
-                  >
-                    <span>+ OPD Fee ₹{Number(doctor.generalFee).toFixed(0)}</span>
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* ── Barcode Scanner Input ── */}
-          <div className="min-w-[130px]">
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1 ml-0.5">
-              Barcode Scan
-            </label>
-            <form onSubmit={handleBarcodeSubmit}>
-              <div className="relative">
-                <Barcode className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-                <input
-                  ref={barcodeInputRef}
-                  type="text"
-                  value={barcodeInput}
-                  onChange={(e) => setBarcodeInput(e.target.value)}
-                  placeholder="Scan barcode..."
-                  className="pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200/90 rounded-xl text-xs font-mono font-medium focus:bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition-all w-full shadow-2xs"
-                />
-              </div>
-            </form>
-          </div>
-
-          {/* ── Bill Type Toggle ── */}
-          <div className="flex flex-col justify-end">
-            <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-1 ml-0.5">
-              Bill Type
-            </label>
-            <button
-              type="button"
-              onClick={() => setIsPerforma(!isPerforma)}
-              className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all flex items-center gap-1 shadow-2xs active:scale-95 ${
-                isPerforma
-                  ? 'bg-amber-100 text-amber-900 border-amber-300'
-                  : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/60'
-              }`}
-              title="Toggle Tax Bill / Performa"
-            >
-              <span>{isPerforma ? 'PERFORMA' : 'TAX INVOICE'}</span>
-            </button>
-          </div>
-
-          {/* ── Right: Cart & Total Metrics ── */}
-          <div className="ml-auto flex items-end gap-3 text-xs font-mono pb-0.5">
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
-              <span className="text-slate-500 font-sans font-medium">Cart:</span>
-              <span className="font-extrabold text-slate-900 text-xs">{cartItems.length}</span>
-            </div>
-            <div className="flex items-center gap-2 bg-emerald-50/80 px-3 py-1.5 rounded-xl border border-emerald-200/80 shadow-2xs">
-              <span className="text-emerald-700 font-sans font-medium">Net:</span>
-              <span className="font-extrabold text-emerald-800 text-sm">₹{grandTotal.toFixed(2)}</span>
-            </div>
-          </div>
+        {/* Status / Shortcut Hints */}
+        <div className="hidden sm:flex items-center gap-2.5 text-xs text-slate-500 font-mono">
+          <span className="flex items-center gap-1">
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 border text-[10px] font-bold text-slate-700">F2</span>
+            <span>Patient</span>
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 border text-[10px] font-bold text-slate-700">F3</span>
+            <span>Search Med</span>
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 border text-[10px] font-bold text-slate-700">F6</span>
+            <span>Payment</span>
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 border text-[10px] font-bold text-slate-700">F8</span>
+            <span>Save</span>
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 border text-[10px] font-bold text-slate-700">F9</span>
+            <span>Save & Print</span>
+          </span>
         </div>
       </div>
 
+      {billingView === 'history' && (
+        <BillingHistoryView
+          onSelectSaleForPrint={onSelectSaleForPrint}
+          onOpenPos={() => setBillingView('pos')}
+          onInitiateReturn={(type, invNo) => {
+            if (onSelectSaleForPrint) {
+              onSelectSaleForPrint({ invoiceNumber: invNo });
+            }
+          }}
+        />
+      )}
+
+      {billingView === 'reports' && (
+        <BillingReportsView />
+      )}
+
+      {billingView === 'pos' && (
+        <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          {/* Top Station Header / Customer & Voucher Metadata Strip */}
+          <div className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 px-4 py-2.5 shrink-0 shadow-2xs space-y-2.5 relative z-30">
+            {/* ── Patient Billing Methods & Information ── */}
+            <div className="flex flex-wrap items-start gap-3">
+              {/* Patient Selection Box */}
+              <div className="flex-1 min-w-[320px] max-w-[620px] bg-slate-50/80 p-2.5 rounded-2xl border border-slate-200 relative z-40">
+                {/* Method Switcher Tabs */}
+                <div className="flex items-center gap-1 bg-slate-200/70 p-0.5 rounded-xl w-fit mb-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBillingMethod('method_a');
+                      custSearchRef.current?.focus();
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 ${
+                      billingMethod === 'method_a'
+                        ? 'bg-white text-teal-800 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <User className="w-3 h-3 text-teal-600" />
+                    <span>Method A: Existing Patient (F2)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBillingMethod('method_b');
+                      setCustomer(null);
+                      setBillPatientName('Walk-in Customer');
+                      setBillPatientPhone('');
+                      setBillPatientAddress('');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 ${
+                      billingMethod === 'method_b'
+                        ? 'bg-white text-amber-800 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Receipt className="w-3 h-3 text-amber-600" />
+                    <span>Method B: Walk-in / Unregistered</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBillingMethod('method_c');
+                      setCustomer(null);
+                      setBillPatientName('');
+                      setBillPatientPhone('');
+                      setBillPatientAddress('');
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition flex items-center gap-1 ${
+                      billingMethod === 'method_c'
+                        ? 'bg-white text-blue-800 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Plus className="w-3 h-3 text-blue-600" />
+                    <span>Method C: New Patient Entry</span>
+                  </button>
+                </div>
+
+                {/* METHOD A: SEARCH EXISTING REGISTERED PATIENT */}
+                {billingMethod === 'method_a' && (
+                  <div ref={patientSearchContainerRef} className="space-y-1.5 relative z-50">
+                    <div className="relative z-50">
+                      <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all ${
+                        customer
+                          ? 'bg-emerald-50 border-emerald-300 ring-1 ring-emerald-200'
+                          : activeDropdown === 'patient'
+                          ? 'bg-white border-emerald-400 ring-2 ring-emerald-500/20'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
+                      }`}>
+                        <User className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <input
+                          ref={custSearchRef}
+                          type="text"
+                          value={customer ? customer.name : custSearch}
+                          onChange={(e) => {
+                            if (customer) {
+                              setCustomer(null);
+                              setCustSearch(e.target.value);
+                            } else {
+                              setCustSearch(e.target.value);
+                            }
+                            setActiveDropdown('patient');
+                          }}
+                          onFocus={() => {
+                            setActiveDropdown('patient');
+                          }}
+                          onKeyDown={handlePatientSearchKeyDown}
+                          placeholder="Search patient by name, mobile, address, or patient ID (F2)..."
+                          className="flex-1 bg-transparent text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none min-w-0"
+                        />
+                        {customer && (
+                          <button
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setCustomer(null);
+                              setCustSearch('');
+                              setBillPatientName('Walk-in Customer');
+                              setBillPatientPhone('');
+                              setBillPatientAddress('');
+                              setActiveDropdown('patient');
+                              custSearchRef.current?.focus();
+                            }}
+                            className="text-slate-400 hover:text-rose-500 transition shrink-0"
+                            title="Clear patient"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Dropdown Results */}
+                      {activeDropdown === 'patient' && !customer && (
+                        <div className="absolute left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-2xl border border-slate-200/90 max-h-64 overflow-y-auto z-50 animate-scale-in ring-1 ring-slate-900/10">
+                          {filteredCustomers.length === 0 ? (
+                            <div className="px-4 py-4 text-xs text-slate-500 flex flex-col items-center gap-1.5 text-center">
+                              <span className="font-bold text-slate-700">No Patients Found</span>
+                              <span className="text-[11px] text-slate-400">No registered patient matched "{custSearch}".</span>
+                              <button
+                                type="button"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={() => {
+                                  setBillingMethod('method_c');
+                                  setActiveDropdown(null);
+                                }}
+                                className="mt-1 text-emerald-600 font-bold hover:underline"
+                              >
+                                + Switch to Method C: New Patient Details
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              {filteredCustomers.map((c, idx) => {
+                                const isSelected = idx === patientSearchIndex;
+                                return (
+                                  <div
+                                    key={c.id || c.customerId || idx}
+                                    ref={(el) => (patientRowRefs.current[idx] = el)}
+                                    onMouseDown={(e) => e.preventDefault()}
+                                    onClick={() => handleSelectCustomer(c)}
+                                    onMouseEnter={() => setPatientSearchIndex(idx)}
+                                    className={`px-3 py-2.5 cursor-pointer transition flex items-center gap-3 border-b border-slate-50 last:border-0 ${
+                                      isSelected
+                                        ? 'bg-emerald-50 border-l-4 border-emerald-600 font-medium'
+                                        : 'hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <div className={`w-7 h-7 rounded-lg font-bold text-xs flex items-center justify-center uppercase shrink-0 ${
+                                      isSelected ? 'bg-emerald-600 text-white' : 'bg-emerald-100 text-emerald-700'
+                                    }`}>
+                                      {c.name?.charAt(0) || 'C'}
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="font-bold text-slate-900 text-xs truncate flex items-center gap-1.5">
+                                        <span>{c.name}</span>
+                                        <span className="text-[10px] text-slate-400 font-mono">({c.customerId || c.id})</span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 flex gap-2 flex-wrap">
+                                        {c.mobile && <span>📞 {c.mobile}</span>}
+                                        {c.alternatePhone && <span>📱 {c.alternatePhone}</span>}
+                                        {c.address && <span className="truncate">📍 {c.address}</span>}
+                                        {c.doctorName && <span className="text-blue-600 font-medium">🩺 {c.doctorName}</span>}
+                                      </div>
+                                    </div>
+                                    {Number(c.outstandingBalance || 0) > 0 && (
+                                      <span className="text-[10px] font-mono font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded border border-amber-300 shrink-0">
+                                        Due: ₹{Number(c.outstandingBalance).toFixed(0)}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Customer Loaded - Editable for this bill only */}
+                    {customer && (
+                      <div className="p-2 bg-white rounded-xl border border-emerald-200 text-xs space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="font-bold text-emerald-800">Bill Contact Details (Editable for this invoice):</span>
+                          <span className="text-[10px] text-slate-400 italic">Master record remains untouched</span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                          <div>
+                            <input
+                              type="text"
+                              value={billPatientName}
+                              onChange={(e) => setBillPatientName(e.target.value)}
+                              placeholder="Patient Name"
+                              className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded font-semibold focus:bg-white focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              value={billPatientPhone}
+                              onChange={(e) => setBillPatientPhone(e.target.value)}
+                              placeholder="Mobile Number"
+                              className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded font-mono focus:bg-white focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              value={billPatientAge}
+                              onChange={(e) => setBillPatientAge(e.target.value)}
+                              placeholder="Age (yrs)"
+                              className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded font-mono focus:bg-white focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <select
+                              value={billPatientGender}
+                              onChange={(e) => setBillPatientGender(e.target.value)}
+                              className="w-full px-2 py-1 text-xs bg-slate-50 border border-slate-200 rounded font-semibold focus:bg-white focus:outline-none"
+                            >
+                              <option value="Male">Male</option>
+                              <option value="Female">Female</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* METHOD B: WALK-IN / UNREGISTERED PATIENT */}
+                {billingMethod === 'method_b' && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                      <div>
+                        <input
+                          type="text"
+                          value={billPatientName}
+                          onChange={(e) => setBillPatientName(e.target.value)}
+                          placeholder="Walk-in Name (e.g. Walk-in Customer)"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          value={billPatientPhone}
+                          onChange={(e) => setBillPatientPhone(e.target.value)}
+                          placeholder="Mobile Number (Optional)"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-mono focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          value={billPatientAddress}
+                          onChange={(e) => setBillPatientAddress(e.target.value)}
+                          placeholder="Address / Locality (Optional)"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-amber-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-amber-800 bg-amber-50/80 px-2.5 py-1 rounded-lg border border-amber-200/80 flex items-center justify-between">
+                      <span>✓ Walk-in Bill: No patient registration forced. Can be retroactively linked anytime.</span>
+                      <span className="font-bold font-mono">Status: UNREGISTERED</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* METHOD C: NEW PATIENT ENTRY */}
+                {billingMethod === 'method_c' && (
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      <div className="sm:col-span-2">
+                        <input
+                          type="text"
+                          value={billPatientName}
+                          onChange={(e) => setBillPatientName(e.target.value)}
+                          placeholder="Full Patient Name *"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-blue-200 rounded-xl font-bold text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          value={billPatientPhone}
+                          onChange={(e) => setBillPatientPhone(e.target.value)}
+                          placeholder="Mobile Number"
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-mono focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                      </div>
+                      <div className="flex gap-1">
+                        <input
+                          type="text"
+                          value={billPatientAge}
+                          onChange={(e) => setBillPatientAge(e.target.value)}
+                          placeholder="Age"
+                          className="w-14 px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-mono focus:outline-none"
+                        />
+                        <select
+                          value={billPatientGender}
+                          onChange={(e) => setBillPatientGender(e.target.value)}
+                          className="flex-1 px-1 py-1.5 text-xs bg-white border border-slate-200 rounded-xl font-bold focus:outline-none"
+                        >
+                          <option value="Male">M</option>
+                          <option value="Female">F</option>
+                          <option value="Other">O</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="text-[10px] text-blue-800 bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-200/80 flex items-center justify-between">
+                      <span>⚡ During checkout, choose: "Create Bill Only" OR "Create Patient & Bill".</span>
+                      <span className="font-bold">Two Distinct Actions</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* ── Doctor & Prescription Ref Block ── */}
+              <div ref={doctorSearchContainerRef} className="min-w-[200px] max-w-[280px] space-y-1.5 relative z-40">
+                <div className="relative">
+                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-0.5 ml-0.5">
+                    Referred By (Doctor)
+                  </label>
+                  <div className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all ${
+                    doctor
+                      ? 'bg-sky-50 border-sky-300 ring-1 ring-sky-200'
+                      : activeDropdown === 'doctor'
+                      ? 'bg-white border-sky-400 ring-2 ring-sky-500/20'
+                      : 'bg-slate-50 border-slate-200 hover:border-slate-300'
+                  }`}>
+                    <Stethoscope className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <input
+                      ref={docSearchRef}
+                      type="text"
+                      value={doctor ? `Dr. ${doctor.name}` : docSearch}
+                      onChange={(e) => {
+                        if (doctor) {
+                          setDoctor(null);
+                          setDocSearch(e.target.value);
+                        } else {
+                          setDocSearch(e.target.value);
+                        }
+                        setActiveDropdown('doctor');
+                      }}
+                      onFocus={() => setActiveDropdown('doctor')}
+                      placeholder="OTC / Self / Search Doctor..."
+                      className="flex-1 bg-transparent text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none min-w-0"
+                    />
+                    {doctor && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => { setDoctor(null); setDocSearch(''); setActiveDropdown(null); docSearchRef.current?.focus(); }}
+                        className="text-slate-400 hover:text-rose-500 transition shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {activeDropdown === 'doctor' && !doctor && (
+                    <div className="absolute left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-52 overflow-y-auto z-50 animate-scale-in ring-1 ring-slate-900/10">
+                      <div
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => { setDoctor(null); setDocSearch(''); setActiveDropdown(null); }}
+                        className="px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50 cursor-pointer border-b border-slate-100"
+                      >
+                        OTC / Self / Counter Sale
+                      </div>
+                      {filteredDoctors.map((d) => (
+                        <div
+                          key={d.id || d.doctorId}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => { setDoctor(d); setDocSearch(''); setActiveDropdown(null); }}
+                          className="px-3 py-2 cursor-pointer hover:bg-sky-50 transition border-b border-slate-50 last:border-0"
+                        >
+                          <div className="font-bold text-slate-900 text-xs">Dr. {d.name}</div>
+                          {d.specialization && (
+                            <div className="text-[10px] text-slate-400">{d.specialization}</div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Prescription Ref Input */}
+                <div>
+                  <input
+                    type="text"
+                    value={prescriptionRef}
+                    onChange={(e) => setPrescriptionRef(e.target.value)}
+                    placeholder="Prescription Ref # (e.g. RX-1029)"
+                    className="w-full px-2.5 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-mono focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* ── Barcode Scanner Input ── */}
+              <div className="min-w-[130px]">
+                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-0.5 ml-0.5">
+                  Barcode Scan (F4)
+                </label>
+                <form onSubmit={handleBarcodeSubmit}>
+                  <div className="relative">
+                    <Barcode className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <input
+                      ref={barcodeInputRef}
+                      type="text"
+                      value={barcodeInput}
+                      onChange={(e) => setBarcodeInput(e.target.value)}
+                      placeholder="Scan barcode..."
+                      className="pl-8 pr-2.5 py-1.5 bg-slate-50 border border-slate-200/90 rounded-xl text-xs font-mono font-medium focus:bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition-all w-full shadow-2xs"
+                    />
+                  </div>
+                </form>
+              </div>
+
+              {/* ── Bill Type Toggle ── */}
+              <div className="flex flex-col justify-end">
+                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wide mb-0.5 ml-0.5">
+                  Bill Type
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setIsPerforma(!isPerforma)}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-mono font-bold transition-all flex items-center gap-1 shadow-2xs active:scale-95 ${
+                    isPerforma
+                      ? 'bg-amber-100 text-amber-900 border-amber-300'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/60'
+                  }`}
+                  title="Toggle Tax Bill / Performa"
+                >
+                  <span>{isPerforma ? 'PERFORMA' : 'TAX INVOICE'}</span>
+                </button>
+              </div>
+
+              {/* ── Right: Cart & Total Metrics ── */}
+              <div className="ml-auto flex items-end gap-3 text-xs font-mono pb-0.5">
+                <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs">
+                  <span className="text-slate-500 font-sans font-medium">Cart:</span>
+                  <span className="font-extrabold text-slate-900 text-xs">{cartItems.length}</span>
+                </div>
+                <div className="flex items-center gap-2 bg-emerald-50/80 px-3 py-1.5 rounded-xl border border-emerald-200/80 shadow-2xs">
+                  <span className="text-emerald-700 font-sans font-medium">Net:</span>
+                  <span className="font-extrabold text-emerald-800 text-sm">₹{grandTotal.toFixed(2)}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
       {/* Main Split Workstation */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden relative z-10">
         {/* Left Section (Search & Items Table Grid) */}
         <div className="flex-1 flex flex-col p-3 lg:p-4 overflow-hidden space-y-2.5">
           {/* Medicine Search Bar */}
-          <div className="relative z-20">
+          <div ref={medicineSearchContainerRef} className="relative z-20">
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
               <input
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search medicines by brand, generic salt or formulation..."
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setActiveDropdown('medicine');
+                }}
+                onFocus={() => {
+                  setActiveDropdown('medicine');
+                }}
+                onKeyDown={handleMedicineSearchKeyDown}
+                placeholder="Search medicines by brand, generic salt or formulation (F3)..."
                 className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200/90 rounded-xl text-xs sm:text-sm font-semibold text-slate-900 placeholder-slate-400 shadow-2xs focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/15 transition-all"
               />
             </div>
 
             {/* Live Auto-Complete Search Results Dropdown with Arrow Navigation */}
-            {searchResults.length > 0 && (
-              <div className="absolute left-0 right-0 mt-1.5 bg-white rounded-xl shadow-2xl border border-slate-200 max-h-80 overflow-y-auto divide-y divide-slate-100 z-30 animate-scale-in">
-                {searchResults.map((med, idx) => {
-                  const isStockAvailable = (med.totalStock || med.stock || 0) > 0;
-                  const isSelected = idx === searchIndex;
-                  return (
-                    <div
-                      key={med.id || idx}
-                      onClick={() => handleSelectMedicine(med)}
-                      onMouseEnter={() => setSearchIndex(idx)}
-                      className={`p-3 flex items-center justify-between cursor-pointer transition-colors duration-100 ${
-                        isSelected
-                          ? 'bg-emerald-50/90 border-l-4 border-emerald-600'
-                          : 'hover:bg-slate-50'
-                      } ${!isStockAvailable ? 'opacity-60 bg-slate-50' : ''}`}
-                    >
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900 text-xs sm:text-sm">
-                            {med.name}
-                          </span>
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.2 rounded-full border uppercase ${
-                              med.scheduleCategory === 'H1'
-                                ? 'bg-amber-50 text-amber-700 border-amber-300'
-                                : med.scheduleCategory === 'Rx'
-                                ? 'bg-blue-50 text-blue-700 border-blue-300'
-                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            }`}
-                          >
-                            {med.scheduleCategory || 'OTC'}
-                          </span>
-                          <span className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
-                            <span>Rack:</span>
-                            <strong className="text-slate-800">{med.storageLocation || 'A1'}</strong>
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-normal">
-                          {med.genericName} • <span className="text-slate-600 font-medium">{med.manufacturer || 'Standard'}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-4 text-right font-mono">
-                        <div>
-                          <div className="font-extrabold text-slate-900 text-xs sm:text-sm">
-                            ₹{Number(med.sellingPrice || med.mrp || 0).toFixed(2)}
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            MRP: ₹{Number(med.mrp || 0).toFixed(2)}
-                          </div>
-                        </div>
-
-                        <div>
-                          <span
-                            className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
-                              isStockAvailable
-                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                : 'bg-rose-50 text-rose-800 border-rose-200'
-                            }`}
-                          >
-                            {med.totalStock || med.stock || 0} in stock
-                          </span>
-                        </div>
-                      </div>
+            {activeDropdown === 'medicine' && searchQuery.trim().length > 0 && (
+              <div className="absolute left-0 right-0 mt-1.5 bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-80 overflow-y-auto divide-y divide-slate-100 z-30 animate-scale-in ring-1 ring-slate-900/10">
+                {searchResults.length === 0 ? (
+                  <div className="p-4 text-center text-xs text-slate-500 bg-white rounded-xl">
+                    <div className="font-bold text-slate-700">No Medicines Found</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      No matching medicine found for "{searchQuery}". Check spelling or generic salt.
                     </div>
-                  );
-                })}
+                  </div>
+                ) : (
+                  searchResults.map((med, idx) => {
+                    const today = new Date().toISOString().split('T')[0];
+                    const medBatches = batches.filter(
+                      (b) =>
+                        (b.medicineId === med.id || b.medicineId === med.medicineId) &&
+                        b.quantity > 0 &&
+                        (!b.expiryDate || b.expiryDate >= today)
+                    );
+                    medBatches.sort((a, b) => (a.expiryDate || '9999').localeCompare(b.expiryDate || '9999'));
+                    const fefoBatch = medBatches[0] || null;
+                    const isStockAvailable = medBatches.length > 0 || (med.totalStock || med.stock || 0) > 0;
+                    const isSelected = idx === searchIndex;
+                    return (
+                      <div
+                        key={med.id || idx}
+                        ref={(el) => (medicineRowRefs.current[idx] = el)}
+                        onClick={() => handleSelectMedicine(med)}
+                        onMouseEnter={() => setSearchIndex(idx)}
+                        className={`p-3 flex items-center justify-between cursor-pointer transition-colors duration-100 ${
+                          isSelected
+                            ? 'bg-emerald-50/90 border-l-4 border-emerald-600'
+                            : 'hover:bg-slate-50'
+                        } ${!isStockAvailable ? 'opacity-60 bg-slate-50' : ''}`}
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900 text-xs sm:text-sm">
+                              {med.name}
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.2 rounded-full border uppercase ${
+                                med.scheduleCategory === 'H1'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-300'
+                                  : med.scheduleCategory === 'Rx'
+                                  ? 'bg-blue-50 text-blue-700 border-blue-300'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              }`}
+                            >
+                              {med.scheduleCategory || 'OTC'}
+                            </span>
+                            <span className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
+                              <span>Rack:</span>
+                              <strong className="text-slate-800">{med.storageLocation || 'A1'}</strong>
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-normal">
+                            {med.genericName} • <span className="text-slate-600 font-medium">{med.manufacturer || 'Standard'}</span>
+                          </div>
+                          {/* Batch & Expiry FEFO Details */}
+                          {fefoBatch ? (
+                            <div className="text-[10px] text-emerald-700 font-mono flex items-center gap-2 mt-0.5">
+                              <span className="bg-emerald-100/80 px-1.5 py-0.2 rounded border border-emerald-300 font-bold">
+                                Batch: {fefoBatch.batchNumber || 'BAT-01'}
+                              </span>
+                              <span>Exp: {fefoBatch.expiryDate || 'N/A'}</span>
+                              <span className="text-slate-400 font-sans">(FEFO Batch)</span>
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-slate-400 font-mono italic mt-0.5">
+                              No non-expired batch in stock
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-4 text-right font-mono">
+                          <div>
+                            <div className="font-extrabold text-slate-900 text-xs sm:text-sm">
+                              ₹{Number(med.sellingPrice || med.mrp || 0).toFixed(2)}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              MRP: ₹{Number(med.mrp || 0).toFixed(2)}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-lg text-[11px] font-bold border ${
+                                isStockAvailable
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-800 border-rose-200'
+                              }`}
+                            >
+                              {med.totalStock || med.stock || 0} in stock
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
             )}
           </div>
@@ -1267,7 +1673,10 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') {
                                     e.preventDefault();
+                                    e.stopPropagation();
+                                    setActiveDropdown('medicine');
                                     searchInputRef.current?.focus();
+                                    searchInputRef.current?.select();
                                   } else if (e.key === 'ArrowDown') {
                                     e.preventDefault();
                                     setSelectedCartIndex((prev) => (prev + 1) % cartItems.length);
@@ -1547,6 +1956,8 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
           </div>
         </div>
       </div>
+    </div>
+  )}
 
       {/* ========================================================================= */}
       {/* MODALS */}
@@ -1613,86 +2024,266 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
 
       {/* 8. Full Checkout & Settlement Modal (F5) */}
       {isCheckoutModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in select-none">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col animate-scale-in">
-            <div className="p-5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-600/30 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-2xs">
-                  <CreditCard className="w-5 h-5" />
+        <GlobalModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+            style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+            onClick={() => setIsCheckoutModalOpen(false)}
+          >
+            <div
+              className="relative w-full max-w-lg bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]"
+              style={{
+                boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="shrink-0 p-5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-600/30 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-2xs shrink-0">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-extrabold text-base text-white tracking-tight">Checkout & Settlement</h3>
+                    <p className="text-xs text-slate-400 font-mono mt-0.5">Total Payable: ₹{grandTotal.toFixed(2)}</p>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-extrabold text-base text-white tracking-tight">Checkout & Settlement</h3>
-                  <p className="text-xs text-slate-400 font-mono mt-0.5">Total Payable: ₹{grandTotal.toFixed(2)}</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsCheckoutModalOpen(false)}
-                className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-6 space-y-5 bg-slate-50 font-mono">
-              <div className="p-4 bg-white rounded-2xl border border-slate-200 text-center shadow-2xs">
-                <span className="text-xs text-slate-400 block uppercase font-bold font-sans">Total Bill Amount</span>
-                <span className="text-3xl font-extrabold text-slate-900 mt-1 block font-mono">₹{grandTotal.toFixed(2)}</span>
-              </div>
-
-              {paymentMode === 'CASH' && (
-                <div className="space-y-2.5 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
-                  <label className="text-xs font-bold text-slate-700 block font-sans">Cash Tendered by Customer</label>
-                  <input
-                    type="number"
-                    autoFocus
-                    placeholder="Enter amount received..."
-                    value={cashTendered}
-                    onChange={(e) => setCashTendered(e.target.value)}
-                    className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
-                  />
-                  {changeReturn > 0 && (
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800 font-bold">
-                      <span>Change to Return:</span>
-                      <span className="text-base font-mono font-extrabold">₹{changeReturn.toFixed(2)}</span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between text-xs font-sans text-slate-600 pt-1">
-                <label className="flex items-center gap-2.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoPrint}
-                    onChange={(e) => setAutoPrint(e.target.checked)}
-                    className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4"
-                  />
-                  <span className="font-semibold text-slate-700">Auto-print thermal receipt upon save</span>
-                </label>
-              </div>
-
-              <div className="pt-2 flex gap-3">
                 <button
                   type="button"
                   onClick={() => setIsCheckoutModalOpen(false)}
-                  className="flex-1 py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs rounded-xl transition active:scale-95"
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition"
                 >
-                  Cancel
+                  <X className="w-4 h-4" />
                 </button>
-                <button
-                  type="button"
-                  onClick={handleCompleteSale}
-                  disabled={loadingCheckout}
-                  className="flex-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 active:scale-98"
-                >
-                  <Printer className="w-4 h-4" />
-                  <span>COMPLETE SALE & PRINT</span>
-                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 space-y-4 bg-slate-50 font-mono">
+                {/* Total Bill Box */}
+                <div className="p-4 bg-white rounded-2xl border border-slate-200 text-center shadow-2xs">
+                  <span className="text-xs text-slate-400 block uppercase font-bold font-sans">Total Bill Amount</span>
+                  <span className="text-3xl font-extrabold text-slate-900 mt-1 block font-mono">₹{grandTotal.toFixed(2)}</span>
+                  <span className="text-[11px] text-teal-700 italic font-sans block mt-1">
+                    {convertNumberToIndianWords(grandTotal)}
+                  </span>
+                </div>
+
+                {/* Payment Tender Selector */}
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
+                  <label className="text-xs font-bold text-slate-700 block font-sans">Payment Tender Mode</label>
+                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-xs">
+                    {['CASH', 'UPI', 'CARD', 'BANK_TRANSFER', 'SPLIT', 'CREDIT'].map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => {
+                          posSound.playClick();
+                          setPaymentMode(mode);
+                          if (mode === 'SPLIT' && !splitCashAmount) {
+                            setSplitCashAmount(Math.round(grandTotal / 2).toString());
+                            setSplitOnlineAmount((grandTotal - Math.round(grandTotal / 2)).toFixed(2));
+                          }
+                        }}
+                        className={`py-1.5 rounded-xl border text-[11px] font-bold transition-all flex items-center justify-center active:scale-95 ${
+                          paymentMode === mode
+                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {mode === 'BANK_TRANSFER' ? 'BANK' : mode}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* CASH Tender Inputs */}
+                {paymentMode === 'CASH' && (
+                  <div className="space-y-2.5 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs">
+                    <label className="text-xs font-bold text-slate-700 block font-sans">Cash Tendered by Customer</label>
+                    <input
+                      type="number"
+                      autoFocus
+                      placeholder="Enter amount received..."
+                      value={cashTendered}
+                      onChange={(e) => setCashTendered(e.target.value)}
+                      className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-base font-bold text-slate-900 focus:bg-white focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                    {changeReturn > 0 && (
+                      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-800 font-bold">
+                        <span>Change to Return:</span>
+                        <span className="text-base font-mono font-extrabold">₹{changeReturn.toFixed(2)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* SPLIT Payment Inputs */}
+                {paymentMode === 'SPLIT' && (
+                  <div className="space-y-2.5 bg-white p-4 rounded-2xl border border-slate-200 shadow-2xs text-xs">
+                    <span className="font-bold text-slate-800 font-sans block">Split Payment Breakdown</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] text-slate-500 font-bold block mb-1">Cash Tender (₹):</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={splitCashAmount}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setSplitCashAmount(val);
+                            const rem = grandTotal - (parseFloat(val) || 0);
+                            setSplitOnlineAmount(rem > 0 ? rem.toFixed(2) : '0');
+                          }}
+                          className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-500 font-bold block mb-1">Online Tender (₹):</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={splitOnlineAmount}
+                          onChange={(e) => setSplitOnlineAmount(e.target.value)}
+                          className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-mono font-bold"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1 font-sans">
+                      <span className="text-[11px] text-slate-500">Online Mode:</span>
+                      {['UPI', 'CARD', 'BANK_TRANSFER'].map((om) => (
+                        <button
+                          key={om}
+                          type="button"
+                          onClick={() => setSplitOnlineMode(om)}
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            splitOnlineMode === om ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {om}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* CREDIT Mode Warning */}
+                {paymentMode === 'CREDIT' && (
+                  <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-rose-600" />
+                      <span>Credit Sale (Outstanding Receivables)</span>
+                    </span>
+                    <p className="text-[11px] text-rose-700">
+                      Paid amount will be recorded as ₹0.00. Balance due of ₹{grandTotal.toFixed(2)} will be tracked in patient's ledger.
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between text-xs font-sans text-slate-600 pt-1">
+                  <label className="flex items-center gap-2.5 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoPrint}
+                      onChange={(e) => setAutoPrint(e.target.checked)}
+                      className="rounded text-emerald-600 focus:ring-emerald-500 w-4 h-4"
+                    />
+                    <span className="font-semibold text-slate-700">Auto-print receipt upon invoice creation</span>
+                  </label>
+                </div>
+
+                {/* Method C: Two Distinct Action Buttons */}
+                {billingMethod === 'method_c' ? (
+                  <div className="space-y-2 pt-2 border-t border-slate-200">
+                    <div className="p-2.5 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 font-sans">
+                      <p className="font-bold">Method C New Patient Action Required:</p>
+                      <p className="text-[11px] text-blue-800 mt-0.5">
+                        Please select whether to register "{billPatientName || 'New Patient'}" in your permanent patient directory or create the bill only:
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (window.confirm(`Create bill for ${billPatientName || 'Walk-in'} as an unregistered bill without creating a permanent patient profile?`)) {
+                            handleCompleteSale(false);
+                          }
+                        }}
+                        disabled={loadingCheckout}
+                        className="p-3 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-white rounded-xl text-left transition shadow-xs"
+                      >
+                        <div className="font-extrabold text-xs flex items-center gap-1.5">
+                          <Receipt className="w-4 h-4 text-amber-400" />
+                          <span>Action 1: Create Bill Only</span>
+                        </div>
+                        <p className="text-[10px] text-slate-300 font-sans mt-0.5">
+                          Saves bill as walk-in. Does not save to patient directory.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!billPatientName.trim()) {
+                            alert('Please enter a patient name first.');
+                            return;
+                          }
+                          if (window.confirm(`Register permanent patient "${billPatientName}" into Customer Management and link this invoice?`)) {
+                            handleCompleteSale(true);
+                          }
+                        }}
+                        disabled={loadingCheckout}
+                        className="p-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-left transition shadow-md shadow-emerald-600/20"
+                      >
+                        <div className="font-extrabold text-xs flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                          <span>Action 2: Create Patient & Bill</span>
+                        </div>
+                        <p className="text-[10px] text-emerald-100 font-sans mt-0.5">
+                          Creates patient profile in registry and links invoice.
+                        </p>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsCheckoutModalOpen(false)}
+                      className="w-full py-2 bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold text-xs rounded-xl transition"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="pt-2 flex gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setIsCheckoutModalOpen(false)}
+                      className="flex-1 py-3 bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs rounded-xl transition active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCompleteSale(false)}
+                      disabled={loadingCheckout}
+                      className="flex-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/25 transition-all flex items-center justify-center gap-2 active:scale-98"
+                    >
+                      <Printer className="w-4 h-4" />
+                      <span>COMPLETE SALE & PRINT</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           </div>
-        </div>
+        </GlobalModalPortal>
+      )}
+
+      {/* View Created Invoice Detail Modal */}
+      {createdInvoiceDetailId && (
+        <InvoiceDetailModal
+          isOpen={!!createdInvoiceDetailId}
+          onClose={() => setCreatedInvoiceDetailId(null)}
+          invoiceNumber={createdInvoiceDetailId}
+        />
       )}
 
       {/* 9. Register / Edit Customer Modal */}

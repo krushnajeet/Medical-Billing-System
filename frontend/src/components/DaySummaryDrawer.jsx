@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { X, DollarSign, CreditCard, QrCode, FileText, CheckCircle2, TrendingUp, RefreshCw } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DaySummaryDrawer({ isOpen, onClose }) {
   const [loading, setLoading] = useState(true);
@@ -70,10 +71,21 @@ export default function DaySummaryDrawer({ isOpen, onClose }) {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-fade-in select-none">
-      <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] animate-scale-in">
-        {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+    <GlobalModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
+        <div
+          className="relative w-full max-w-2xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]"
+          style={{
+            boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="shrink-0 p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-emerald-600/30 border border-emerald-500/40 text-emerald-400 flex items-center justify-center font-mono font-bold text-xs shadow-inner">
               Ctrl+T
@@ -184,9 +196,10 @@ export default function DaySummaryDrawer({ isOpen, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 font-mono">
+        <div className="shrink-0 p-4 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 font-mono">
           <span>Daily Cash Summary Ledger</span>
           <button
+            type="button"
             onClick={onClose}
             className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold font-sans transition btn-tactile"
           >
@@ -195,5 +208,6 @@ export default function DaySummaryDrawer({ isOpen, onClose }) {
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

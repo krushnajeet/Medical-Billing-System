@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Layers, X, Calendar, Check, AlertTriangle, Package } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 export default function BatchPickerModal({ isOpen, onClose, medicine, batches, currentBatchNumber, onSelectBatch }) {
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -45,14 +46,19 @@ export default function BatchPickerModal({ isOpen, onClose, medicine, batches, c
   if (!isOpen || !medicine) return null;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-fade-in select-none">
+    <GlobalModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
       <div
         ref={containerRef}
         tabIndex={0}
-        className="w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col focus:outline-none animate-scale-in"
+        className="w-full max-w-xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh] focus:outline-none animate-scale-in"
       >
         {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+        <div className="shrink-0 p-4 sm:p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3.5">
             <div className="w-10 h-10 rounded-2xl bg-emerald-600/30 border border-emerald-500/40 text-emerald-400 flex items-center justify-center shadow-inner">
               <Layers className="w-5 h-5 text-emerald-400" />
@@ -78,7 +84,7 @@ export default function BatchPickerModal({ isOpen, onClose, medicine, batches, c
         </div>
 
         {/* Batch List */}
-        <div className="p-5 space-y-3 max-h-96 overflow-y-auto bg-slate-50">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3 bg-slate-50">
           {batches.length === 0 ? (
             <div className="p-8 text-center text-slate-500 text-xs font-medium">
               No registered inventory batches found for this product. Default batch will be assigned.
@@ -157,11 +163,18 @@ export default function BatchPickerModal({ isOpen, onClose, medicine, batches, c
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-          <span>Click any batch or use arrow keys to select</span>
-          <span className="text-emerald-700 font-bold">FEFO Batch Allocation</span>
+        <div className="shrink-0 p-3.5 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+          <span>Click any batch or use arrow keys &amp; Enter</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition active:scale-95"
+          >
+            Cancel (Esc)
+          </button>
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

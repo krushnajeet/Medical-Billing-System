@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { X, User, Phone, MapPin, Stethoscope, AlertTriangle, Clock, ShoppingCart, Check } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 export default function CustomerSummaryModal({ isOpen, onClose, customer, onAddPastItem }) {
   const [pastSales, setPastSales] = useState([]);
@@ -73,10 +74,12 @@ export default function CustomerSummaryModal({ isOpen, onClose, customer, onAddP
   const usagePct = limit > 0 ? (bal / limit) * 100 : 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in"
-      onClick={onClose}
-    >
+    <GlobalModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
       <div
         className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col z-10 animate-modal-pop border border-white/80 max-h-[85vh] my-auto"
         style={{ boxShadow: '0 25px 60px -10px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)' }}
@@ -202,11 +205,18 @@ export default function CustomerSummaryModal({ isOpen, onClose, customer, onAddP
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-white border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 font-sans">
-          <span>Patient Medication & Purchase History</span>
-          <span className="text-emerald-700 font-bold">Patient Profile</span>
+        <div className="shrink-0 p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 font-sans">
+          <span className="font-medium text-slate-500">Patient Medication &amp; Purchase History</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition active:scale-95 shadow-2xs"
+          >
+            Close (Esc)
+          </button>
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

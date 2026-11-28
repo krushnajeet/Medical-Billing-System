@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   BarChart3,
   FileSpreadsheet,
@@ -68,6 +69,23 @@ export default function ReportsPage({ onSelectSaleForPrint }) {
   };
 
   const taxSlabs = taxReport?.taxSlabs || {};
+
+  // Centralized Shortcuts Registration for Reports
+  useContextShortcuts(
+    'reports',
+    {
+      'reports.export_csv': handleExportCSV,
+      'reports.print': () => {
+        posSound.playClick();
+        window.print();
+      },
+      'reports.refresh': () => {
+        posSound.playClick();
+        loadReports();
+      }
+    },
+    [recentSales]
+  );
 
   return (
     <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto select-none animate-fade-in">

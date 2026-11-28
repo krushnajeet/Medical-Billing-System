@@ -1,11 +1,19 @@
 # -*- coding: utf-8 -*-
-from fastapi import APIRouter, HTTPException, Query, Depends
+"""
+Aarogyam Medical Billing ERP - Sales & Invoice Management REST API.
+Endpoints for creating bills (Methods A, B, C), multi-criteria filtering,
+ReportLab A4 & 80mm thermal receipt PDF generation, bill cancellation,
+retroactive patient linking, and spreadsheet exports.
+"""
+
+from fastapi import APIRouter, HTTPException, Query, Depends, Response
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, sale_to_dict, sale_item_to_dict
 from backend.auth import get_current_user_optional
+from backend.module_security import require_module_access
 from python_app.core.models import Sale, SaleItem, parse_money
-from python_app.core.services import BillingService
+from python_app.core.billing_management import BillingManagementEngine
 
 router = APIRouter(prefix="/api/sales", tags=["Sales & POS Billing"])
 
@@ -28,195 +36,318 @@ class LineItemInput(BaseModel):
 
 class CreateSaleRequest(BaseModel):
     customerId: Optional[str] = ""
+    patientId: Optional[str] = ""
     customerName: Optional[str] = "Walk-in Customer"
     customerPhone: Optional[str] = ""
-    doctorName: Optional[str] = ""
-    doctorRegNo: Optional[str] = ""
+    patientType: Optional[str] = "WALK_IN"  # REGISTERED, WALK_IN, UNREGISTERED
+    patientGender: Optional[str] = "Male"
+    patientAge: Optional[int] = 0
     patientAddress: Optional[str] = ""
     patientPhone: Optional[str] = ""
-    paymentMode: Optional[str] = "CASH"  # CASH, CARD, UPI, CREDIT, SPLIT
+    doctorName: Optional[str] = ""
+    doctorRegNo: Optional[str] = ""
+    prescriptionRef: Optional[str] = ""
+    pharmacistName: Optional[str] = ""
+    branchName: Optional[str] = "Main Pharmacy"
+    createNewPatient: Optional[bool] = False
+    paymentMode: Optional[str] = "CASH"  # CASH, CARD, UPI, BANK_TRANSFER, CREDIT, SPLIT
+    paymentReference: Optional[str] = ""
     billDiscountPercent: Optional[float] = 0.0
-    paidAmount: Optional[float] = 0.0
+    paidAmount: Optional[float] = None
     notes: Optional[str] = ""
     items: List[LineItemInput]
 
 class RevertSaleRequest(BaseModel):
     reason: str
 
+class AddBillPaymentRequest(BaseModel):
+    amount: float
+    paymentMode: Optional[str] = "CASH"
+    referenceNumber: Optional[str] = ""
+    notes: Optional[str] = ""
+
+class LinkBillPatientRequest(BaseModel):
+    customerId: str
+    notes: Optional[str] = ""
+
+# ==================== Dashboard Metrics ====================
+
+@router.get("/stats")
+def get_billing_dashboard_stats():
+    """Retrieve real-time sales & billing dashboard KPI metrics."""
+    db = get_db()
+    try:
+        metrics = BillingManagementEngine.get_dashboard_metrics(db)
+        return {
+            "success": True,
+            "stats": metrics
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==================== List & Search Sales ====================
+
 @router.get("")
 def list_sales(
     search: str = "",
-    limit: int = 50
+    patientId: str = "",
+    paymentMode: str = "",
+    paymentStatus: str = "",
+    billStatus: str = "",
+    patientType: str = "",
+    startDate: str = "",
+    endDate: str = "",
+    page: int = 1,
+    limit: int = 50,
+    current_user: Dict[str, Any] = Depends(require_module_access("billing", "view"))
 ):
+    """List & search sales invoices with multi-criteria filtering and pagination."""
     db = get_db()
     s_val = (search.default if hasattr(search, "default") else search) or ""
-    lim_val = int(limit.default if hasattr(limit, "default") else limit) if limit else 50
-    all_sales = db.get_sales()
-    if s_val:
-        s_lower = str(s_val).strip().lower()
-        all_sales = [
-            s for s in all_sales
-            if s_lower in s.invoiceNumber.lower() or s_lower in s.customerName.lower() or s_lower in s.customerPhone.lower()
-        ]
-    sorted_sales = sorted(all_sales, key=lambda s: s.saleDate or s.createdAt, reverse=True)[:lim_val]
-    return {
-        "success": True,
-        "count": len(sorted_sales),
-        "sales": [sale_to_dict(s) for s in sorted_sales]
-    }
+    try:
+        result = BillingManagementEngine.search_bills(
+            db=db,
+            query=s_val,
+            patient_id=patientId,
+            payment_mode=paymentMode,
+            payment_status=paymentStatus,
+            bill_status=billStatus,
+            patient_type=patientType,
+            start_date=startDate,
+            end_date=endDate,
+            page=page,
+            limit=limit
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==================== Get Sale Detail ====================
 
 @router.get("/{id}")
 def get_sale_detail(id: str):
+    """Fetch complete sale bill with returnable item status and return history."""
     db = get_db()
-    sale = db.get_sale_by_invoice(id)
-    if not sale:
-        for s in db.get_sales():
-            if s.id == id:
-                sale = s
-                break
-    if not sale:
-        raise HTTPException(status_code=404, detail="Sale invoice not found")
-    return {
-        "success": True,
-        "sale": sale_to_dict(sale)
-    }
+    try:
+        sale_data = BillingManagementEngine.get_bill_detail(db, id)
+        return {
+            "success": True,
+            "sale": sale_data
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==================== Create Sale (Methods A, B, C) ====================
 
 @router.post("")
-def create_sale(req: CreateSaleRequest, current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)):
+def create_sale(req: CreateSaleRequest, current_user: Dict[str, Any] = Depends(require_module_access("billing", "add"))):
+    """Create a validated medical bill (Registered, Walk-in, or New Patient)."""
     if not req.items:
-        raise HTTPException(status_code=400, detail="Sale must contain at least one medicine item")
+        raise HTTPException(status_code=400, detail="Sale must contain at least one medicine item.")
 
     db = get_db()
-    user_dict = current_user if isinstance(current_user, dict) else {}
-    cashier_id = user_dict.get("userId", "admin")
-    cashier_name = user_dict.get("fullName", "Administrator")
+    try:
+        sale_obj = BillingManagementEngine.create_sale(db, req.dict(), current_user)
+        return {
+            "success": True,
+            "message": f"Sale completed successfully with invoice #{sale_obj.invoiceNumber}",
+            "sale": sale_to_dict(sale_obj)
+        }
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Billing error: {str(e)}")
 
-    sale_items: List[SaleItem] = []
-    subtotal = 0.0
-    item_discount_total = 0.0
-    taxable_amount_total = 0.0
-    cgst_total = 0.0
-    sgst_total = 0.0
-    igst_total = 0.0
-    has_h1 = False
-    has_nrx = False
+# ==================== Additional Payments on Bill ====================
 
-    for item in req.items:
-        mrp_val = item.mrp if item.mrp is not None else item.unitPrice
-        calc = BillingService.calculate_item_tax(
-            unit_price=item.unitPrice,
-            quantity=item.quantity,
-            discount_pct=item.discountPercent or 0.0,
-            gst_rate=item.gstRate or 12.0,
-            is_inclusive=True
+@router.post("/{id}/payment")
+def add_bill_payment(
+    id: str,
+    req: AddBillPaymentRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
+):
+    """Record additional payment against a credit or partially paid invoice."""
+    db = get_db()
+    try:
+        res = BillingManagementEngine.add_payment_to_bill(db, id, req.dict(), current_user)
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+# ==================== Link Unregistered Bill to Patient ====================
+
+@router.post("/{id}/link-patient")
+def link_bill_patient(
+    id: str,
+    req: LinkBillPatientRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
+):
+    """Retroactively link an unregistered bill to a registered customer profile."""
+    db = get_db()
+    user_name = (current_user or {}).get('fullName') or (current_user or {}).get('username') or 'Administrator'
+    try:
+        res = BillingManagementEngine.link_unregistered_bill_to_patient(
+            db=db,
+            invoice_ref=id,
+            customer_id=req.customerId,
+            performed_by=user_name,
+            notes=req.notes or ""
         )
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
-        sched = item.scheduleCategory or "OTC"
-        is_item_h1 = "h1" in sched.lower()
-        is_item_nrx = "nrx" in sched.lower()
-        if is_item_h1:
-            has_h1 = True
-        if is_item_nrx:
-            has_nrx = True
+# ==================== Cancel / Revert Bill ====================
 
-        sale_item = SaleItem(
-            medicineId=item.medicineId,
-            medicineName=item.medicineName,
-            genericName=item.genericName or "",
-            batchNumber=item.batchNumber,
-            batchId=item.batchId or "",
-            expiryDate=item.expiryDate or "",
-            quantity=item.quantity,
-            unitPrice=item.unitPrice,
-            mrp=mrp_val,
-            discountPercent=item.discountPercent or 0.0,
-            discountAmount=calc["discount"],
-            gstRate=item.gstRate or 12.0,
-            cgstAmount=calc["cgst"],
-            sgstAmount=calc["sgst"],
-            igstAmount=calc["igst"],
-            totalAmount=calc["total"],
-            packSize=item.packSize or "10s",
-            unit=item.unit or "Strip",
-            volumeMl=item.volumeMl or 0.0,
-            scheduleCategory=sched,
-            isH1=is_item_h1,
-            isNRx=is_item_nrx
-        )
-        sale_items.append(sale_item)
-        subtotal += calc["subtotal"]
-        item_discount_total += calc["discount"]
-        taxable_amount_total += calc["taxable"]
-        cgst_total += calc["cgst"]
-        sgst_total += calc["sgst"]
-        igst_total += calc["igst"]
-
-    # Calculate overall bill discount
-    bill_disc_pct = req.billDiscountPercent or 0.0
-    net_items_total = sum(i.totalAmount for i in sale_items)
-    bill_disc_amt = round((net_items_total * bill_disc_pct) / 100.0, 2)
-    after_bill_disc = max(0.0, net_items_total - bill_disc_amt)
-    total_tax = round(cgst_total + sgst_total + igst_total, 2)
-    total_discount = round(item_discount_total + bill_disc_amt, 2)
-
-    # Round off to nearest whole rupee
-    rounded_grand_total = round(after_bill_disc)
-    round_off = round(rounded_grand_total - after_bill_disc, 2)
-
-    paid = req.paidAmount if req.paidAmount is not None and req.paidAmount > 0 else rounded_grand_total
-    change_returned = round(max(0.0, paid - rounded_grand_total), 2)
-
-    sale = Sale(
-        customerId=req.customerId or "",
-        customerName=req.customerName or "Walk-in Customer",
-        customerPhone=req.customerPhone or "",
-        doctorName=req.doctorName or "",
-        doctorRegNo=req.doctorRegNo or "",
-        patientAddress=req.patientAddress or "",
-        patientPhone=req.patientPhone or "",
-        isCounterCustomer=not bool(req.customerId),
-        hasH1Drugs=has_h1,
-        hasNRxDrugs=has_nrx,
-        paymentMode=req.paymentMode or "CASH",
-        subtotal=round(subtotal, 2),
-        itemDiscountTotal=round(item_discount_total, 2),
-        billDiscountPercent=bill_disc_pct,
-        billDiscountAmount=bill_disc_amt,
-        totalDiscount=total_discount,
-        taxableAmount=round(taxable_amount_total, 2),
-        cgstAmount=round(cgst_total, 2),
-        sgstAmount=round(sgst_total, 2),
-        igstAmount=round(igst_total, 2),
-        totalTax=total_tax,
-        roundOff=round_off,
-        grandTotal=rounded_grand_total,
-        paidAmount=paid,
-        changeReturned=change_returned,
-        cashierId=cashier_id,
-        cashierName=cashier_name,
-        notes=req.notes or "",
-        status="COMPLETED",
-        items=sale_items
-    )
-
-    saved_sale = BillingService.checkout(sale)
-    return {
-        "success": True,
-        "message": f"Sale completed successfully with invoice #{saved_sale.invoiceNumber}",
-        "sale": sale_to_dict(saved_sale)
-    }
+@router.post("/{id}/cancel")
+def cancel_sale(
+    id: str,
+    req: RevertSaleRequest,
+    current_user: Dict[str, Any] = Depends(require_module_access("billing", "delete"))
+):
+    """Cancel a bill, restore inventory to batches, and reverse accounting."""
+    if not req.reason.strip():
+        raise HTTPException(status_code=400, detail="Cancellation reason is required.")
+    db = get_db()
+    user_name = (current_user or {}).get('fullName') or (current_user or {}).get('username') or 'Administrator'
+    try:
+        res = BillingManagementEngine.cancel_bill(db, id, req.reason.strip(), user_name)
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/{id}/revert")
-def revert_sale(id: str, req: RevertSaleRequest):
-    if not req.reason.strip():
-        raise HTTPException(status_code=400, detail="Revert reason is required")
+def revert_sale(
+    id: str,
+    req: RevertSaleRequest,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
+):
+    """Backward compatible alias for bill cancellation."""
+    return cancel_sale(id, req, current_user)
+
+# ==================== PDF Generation (A4 & Thermal) ====================
+
+@router.get("/{id}/pdf")
+def download_invoice_pdf(id: str, duplicate: bool = False):
+    """Download or view professional ReportLab A4 medical invoice PDF."""
     db = get_db()
-    success, msg = db.revert_sale(id, req.reason.strip())
-    if not success:
-        raise HTTPException(status_code=400, detail=msg)
-    reverted_sale = db.get_sale_by_invoice(id)
-    return {
-        "success": True,
-        "message": msg,
-        "sale": sale_to_dict(reverted_sale) if reverted_sale else None
-    }
+    try:
+        pdf_bytes = BillingManagementEngine.generate_invoice_pdf(db, id, is_duplicate=duplicate)
+        clean_inv = id.replace('/', '_').replace('\\', '_')
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="Tax_Invoice_{clean_inv}.pdf"'
+            }
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"PDF generation error: {str(e)}")
+
+@router.get("/{id}/thermal-pdf")
+def download_thermal_receipt_pdf(id: str, duplicate: bool = False, width: int = 80):
+    """Generate compact 80mm ReportLab thermal receipt PDF for direct POS printing."""
+    db = get_db()
+    try:
+        pdf_bytes = BillingManagementEngine.generate_thermal_receipt_pdf(
+            db, id, is_duplicate=duplicate, paper_width_mm=width
+        )
+        clean_inv = id.replace('/', '_').replace('\\', '_')
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'inline; filename="Thermal_Receipt_{clean_inv}.pdf"'
+            }
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Thermal receipt error: {str(e)}")
+
+# ==================== Reports & Spreadsheet Exports ====================
+
+@router.get("/reports/summary")
+def get_billing_reports(
+    reportType: str = "DAILY_SALES",
+    startDate: str = "",
+    endDate: str = ""
+):
+    """Retrieve detailed sales reports across 14 categories."""
+    db = get_db()
+    try:
+        report = BillingManagementEngine.get_billing_reports(
+            db=db,
+            report_type=reportType,
+            start_date=startDate,
+            end_date=endDate
+        )
+        return report
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/export/csv")
+def export_sales_csv(
+    search: str = "",
+    startDate: str = "",
+    endDate: str = ""
+):
+    """Export sales records to formula-sanitized CSV."""
+    db = get_db()
+    try:
+        res = BillingManagementEngine.search_bills(
+            db=db,
+            query=search,
+            start_date=startDate,
+            end_date=endDate,
+            page=1,
+            limit=5000
+        )
+        csv_bytes = BillingManagementEngine.export_sales_csv(res.get('sales', []))
+        return Response(
+            content=csv_bytes,
+            media_type="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="Aarogyam_Sales_Invoices.csv"'
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@router.get("/export/xlsx")
+def export_sales_xlsx(
+    search: str = "",
+    startDate: str = "",
+    endDate: str = ""
+):
+    """Export sales records to styled Excel workbook."""
+    db = get_db()
+    try:
+        res = BillingManagementEngine.search_bills(
+            db=db,
+            query=search,
+            start_date=startDate,
+            end_date=endDate,
+            page=1,
+            limit=5000
+        )
+        xlsx_bytes = BillingManagementEngine.export_sales_xlsx(res.get('sales', []))
+        return Response(
+            content=xlsx_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={
+                "Content-Disposition": 'attachment; filename="Aarogyam_Sales_Invoices.xlsx"'
+            }
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

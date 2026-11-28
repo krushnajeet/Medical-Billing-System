@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from typing import Optional, List
 from backend.database_adapter import get_db, user_to_dict
 from backend.auth import get_current_user
+from backend.module_security import require_module_access
 from python_app.core.models import User
 from python_app.core.services import AuthService
 
@@ -29,7 +30,7 @@ class UserUpdateRequest(BaseModel):
     isActive: Optional[bool] = True
 
 @router.get("")
-def list_users(current_user: dict = Depends(get_current_user)):
+def list_users(current_user: dict = Depends(require_module_access("users", "view"))):
     db = get_db()
     users = db.get_users()
     return {
@@ -39,7 +40,7 @@ def list_users(current_user: dict = Depends(get_current_user)):
     }
 
 @router.post("")
-def create_user(req: UserCreateRequest, current_user: dict = Depends(get_current_user)):
+def create_user(req: UserCreateRequest, current_user: dict = Depends(require_module_access("users", "add"))):
     username_clean = req.username.strip().lower()
     if not username_clean:
         raise HTTPException(status_code=400, detail="Username is required")
@@ -73,7 +74,7 @@ def create_user(req: UserCreateRequest, current_user: dict = Depends(get_current
     }
 
 @router.put("/{id}")
-def update_user(id: str, req: UserUpdateRequest, current_user: dict = Depends(get_current_user)):
+def update_user(id: str, req: UserUpdateRequest, current_user: dict = Depends(require_module_access("users", "edit"))):
     db = get_db()
     users = db.get_users()
     target = None
@@ -104,7 +105,7 @@ def update_user(id: str, req: UserUpdateRequest, current_user: dict = Depends(ge
     }
 
 @router.delete("/{id}")
-def delete_user(id: str, current_user: dict = Depends(get_current_user)):
+def delete_user(id: str, current_user: dict = Depends(require_module_access("users", "delete"))):
     db = get_db()
     users = db._data.get("tables", {}).get("users", [])
     if len(users) <= 1:

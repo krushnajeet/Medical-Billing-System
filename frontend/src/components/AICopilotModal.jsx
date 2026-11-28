@@ -17,6 +17,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 function parseInlineMarkdown(text) {
   if (!text) return text;
@@ -279,10 +280,21 @@ export default function AICopilotModal({ isOpen, onClose, onApplyBillItems, onSe
   ];
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-fade-in select-none">
-      <div className="w-full max-w-4xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col h-[85vh] animate-scale-in">
-        {/* ChatGPT Style Top Header */}
-        <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+    <GlobalModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
+        <div
+          className="relative w-full max-w-4xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]"
+          style={{
+            boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* ChatGPT Style Top Header */}
+          <div className="shrink-0 p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-emerald-600 via-teal-500 to-indigo-600 flex items-center justify-center shadow-md shadow-emerald-500/25 ring-2 ring-emerald-500/30">
               <Bot className="w-6 h-6 text-white" />
@@ -428,7 +440,7 @@ export default function AICopilotModal({ isOpen, onClose, onApplyBillItems, onSe
         </div>
 
         {/* Bottom Input Field */}
-        <div className="p-4 bg-white border-t border-slate-200">
+        <div className="shrink-0 p-4 bg-white border-t border-slate-200">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -459,5 +471,6 @@ export default function AICopilotModal({ isOpen, onClose, onApplyBillItems, onSe
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

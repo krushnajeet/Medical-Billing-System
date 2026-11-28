@@ -15,9 +15,14 @@ import {
   X,
   ArrowRight,
   Zap,
-  Stethoscope
+  Stethoscope,
+  Palette,
+  Shield
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { useAuth } from '../context/AuthContext';
+import { useModules } from '../context/ModuleContext';
+import GlobalModalPortal from './GlobalModalPortal';
 
 const ALL_MENU_ITEMS = [
   {
@@ -134,8 +139,8 @@ const ALL_MENU_ITEMS = [
   },
   {
     id: 'returns',
-    label: 'Sales Returns & Credits',
-    description: 'Return restocking, credit notes & balance adjustments',
+    label: 'Returns & Credit / Debit Notes',
+    description: 'Patient returns, vendor debit notes, credit notes & batch adjustments',
     category: 'Parties',
     icon: RotateCcw,
     gradient: 'from-orange-400 to-red-500',
@@ -175,6 +180,34 @@ const ALL_MENU_ITEMS = [
     emoji: '⚙️'
   },
   {
+    id: 'appearance',
+    label: 'Appearance & Themes',
+    description: 'Customize colors, typography, layout density & dark mode',
+    category: 'Governance',
+    icon: Palette,
+    gradient: 'from-emerald-400 to-teal-500',
+    softBg: 'bg-emerald-50',
+    softText: 'text-emerald-700',
+    softBorder: 'border-emerald-200',
+    activeBg: 'bg-emerald-500',
+    hoverBg: 'hover:bg-emerald-50',
+    emoji: '🎨'
+  },
+  {
+    id: 'modules',
+    label: 'Module Activation & Access',
+    description: 'Centralized module activation, role permissions & dependency rules',
+    category: 'Governance',
+    icon: Shield,
+    gradient: 'from-indigo-500 to-purple-600',
+    softBg: 'bg-indigo-50',
+    softText: 'text-indigo-700',
+    softBorder: 'border-indigo-200',
+    activeBg: 'bg-indigo-600',
+    hoverBg: 'hover:bg-indigo-50',
+    emoji: '🛡️'
+  },
+  {
     id: 'users',
     label: 'Staff & Terminal Access',
     description: 'Pharmacist, cashier & admin terminal login control',
@@ -199,13 +232,29 @@ const CATEGORY_COLORS = {
 };
 
 export default function Sidebar({ isOpen, onClose, currentTab, setTab }) {
+  const { user } = useAuth();
+  const { isModuleEnabled, canAccessModule } = useModules();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const searchInputRef = useRef(null);
   const listContainerRef = useRef(null);
 
-  // Filter items in real-time
+  const role = (user?.role || '').toUpperCase().trim();
+  const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
+
+  // Filter items in real-time according to module activation and user permissions
   const filteredItems = ALL_MENU_ITEMS.filter((item) => {
+    let mid = item.id;
+    if (mid === 'returns') mid = 'patient_returns';
+
+    const enabled = isModuleEnabled(mid);
+    const accessible = canAccessModule(mid);
+
+    // Normal users must NEVER see disabled modules or modules they cannot access (Requirement 2)
+    if (!isAdmin) {
+      if (!enabled || !accessible) return false;
+    }
+
     if (!searchQuery.trim()) return true;
     const q = searchQuery.toLowerCase().trim();
     return (
@@ -277,23 +326,21 @@ export default function Sidebar({ isOpen, onClose, currentTab, setTab }) {
   let flatIdx = 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none animate-fade-in"
-      onKeyDown={handleKeyDown}
-    >
-      {/* Soft blurred backdrop */}
+    <GlobalModalPortal>
       <div
-        className="fixed inset-0 bg-gradient-to-br from-slate-800/30 via-slate-900/35 to-slate-800/30 backdrop-blur-sm"
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
         onClick={onClose}
-        aria-hidden="true"
-      />
-
-      {/* Menu Card */}
-      <div
-        className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl overflow-hidden flex flex-col z-10 animate-modal-pop border border-white/80"
-        style={{ boxShadow: '0 25px 60px -10px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.05)' }}
-        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleKeyDown}
       >
+        {/* Menu Card */}
+        <div
+          className="relative w-full max-w-xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh] border border-slate-200"
+          style={{
+            boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* ── Gradient Header Banner ── */}
         <div className="bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 px-5 pt-5 pb-4">
           <div className="flex items-center justify-between mb-3">
@@ -423,6 +470,11 @@ export default function Sidebar({ isOpen, onClose, currentTab, setTab }) {
                               <span className={`font-bold text-sm leading-tight ${isSelected ? 'text-slate-900' : 'text-slate-800'}`}>
                                 {item.label}
                               </span>
+                              {!isModuleEnabled(item.id === 'returns' ? 'patient_returns' : item.id) && (
+                                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300 uppercase">
+                                  OFF
+                                </span>
+                              )}
                               {isCurrent && (
                                 <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-gradient-to-r ${item.gradient} text-white uppercase tracking-wide`}>
                                   Active
@@ -475,5 +527,6 @@ export default function Sidebar({ isOpen, onClose, currentTab, setTab }) {
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   Stethoscope,
   Search,
@@ -21,7 +22,6 @@ import {
   Clock,
   Calendar,
   Eye,
-  TrendingUp,
   Activity,
   Filter,
   Check,
@@ -46,6 +46,7 @@ import DoctorFormModal from '../components/DoctorFormModal';
 import DoctorImportPreviewModal from '../components/DoctorImportPreviewModal';
 import DoctorExportModal from '../components/DoctorExportModal';
 import DoctorHistoryModal from '../components/DoctorHistoryModal';
+import GlobalModalPortal from '../components/GlobalModalPortal';
 
 export default function DoctorsPage() {
   const [doctors, setDoctors] = useState([]);
@@ -54,28 +55,51 @@ export default function DoctorsPage() {
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [loading, setLoading] = useState(true);
 
-  // Active view: 'directory' or 'revenue'
-  const [viewMode, setViewMode] = useState('directory');
-  const [revenueData, setRevenueData] = useState({ totalRevenue: 0, totalConsultations: 0, doctors: [] });
-  const [revenueLoading, setRevenueLoading] = useState(false);
-
   // Selection state for batch actions & targeted export
   const [selectedDoctorIds, setSelectedDoctorIds] = useState([]);
 
-  // Modals state
-  const [isModalOpen, setIsModalOpen] = useState(false);
+  // Strict Single Modal State: Only ONE modal can EVER be active at a time
+  // Values: null | 'form' | 'view' | 'preview' | 'export' | 'history' | 'summary'
+  const [activeModal, setActiveModal] = useState(null);
   const [editingDoctorId, setEditingDoctorId] = useState(null);
   const [viewingDoctor, setViewingDoctor] = useState(null);
-
-  // Import / Export Preview Modals
-  const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [previewData, setPreviewData] = useState(null);
-  const [exportModalOpen, setExportModalOpen] = useState(false);
-  const [historyModalOpen, setHistoryModalOpen] = useState(false);
-
-  // Import Summary (after commit)
   const [importSummary, setImportSummary] = useState(null);
-  const [isImportSummaryOpen, setIsImportSummaryOpen] = useState(false);
+  const searchInputRef = useRef(null);
+
+  // Centralized Shortcuts Registration for Doctors
+  useContextShortcuts(
+    'doctors',
+    {
+      'doctors.search': () => {
+        posSound.playClick();
+        searchInputRef.current?.focus();
+      },
+      'doctors.add_new': () => {
+        posSound.playClick();
+        setEditingDoctorId(null);
+        setViewingDoctor(null);
+        setActiveModal('form');
+      },
+      'doctors.edit_selected': () => {
+        const target = selectedDoctorIds[0] || (doctors.length > 0 ? (doctors[0].id || doctors[0].doctorId) : null);
+        if (target) {
+          posSound.playClick();
+          setEditingDoctorId(target);
+          setActiveModal('form');
+        }
+      },
+      'doctors.export': () => {
+        posSound.playClick();
+        setActiveModal('export');
+      },
+      'doctors.refresh': () => {
+        posSound.playClick();
+        fetchDoctors();
+      }
+    },
+    [doctors, selectedDoctorIds]
+  );
 
   // UI helpers
   const [toastMessage, setToastMessage] = useState('');
@@ -105,73 +129,28 @@ export default function DoctorsPage() {
     }
   };
 
-  const fetchRevenue = async () => {
-    setRevenueLoading(true);
-    try {
-      const res = await api.getDoctorRevenueReport();
-      if (res.success) {
-        setRevenueData(res);
-      }
-    } catch (err) {
-      console.error('Error fetching revenue:', err);
-    } finally {
-      setRevenueLoading(false);
-    }
-  };
-
   useEffect(() => {
     fetchDoctors();
   }, [search, selectedDept, selectedStatus]);
 
-  useEffect(() => {
-    if (viewMode === 'revenue') {
-      fetchRevenue();
-    }
-  }, [viewMode]);
-
-  // Keyboard Shortcuts Listener
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Ctrl+Alt+A: Add Doctor
-      if (e.ctrlKey && e.altKey && (e.key === 'a' || e.key === 'A')) {
-        e.preventDefault();
-        handleOpenAdd();
-        return;
-      }
-      // Ctrl+Alt+R: Refresh Doctor List
-      if (e.ctrlKey && e.altKey && (e.key === 'r' || e.key === 'R')) {
-        e.preventDefault();
-        handleRefresh();
-        return;
-      }
-      // Ctrl+Alt+E: Open Export Dialog
-      if (e.ctrlKey && e.altKey && (e.key === 'e' || e.key === 'E')) {
-        e.preventDefault();
-        handleOpenExport();
-        return;
-      }
-      // Ctrl+Alt+H: Open History Dialog
-      if (e.ctrlKey && e.altKey && (e.key === 'h' || e.key === 'H')) {
-        e.preventDefault();
-        setHistoryModalOpen(true);
-        return;
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
-
-  // ── Doctor Add / Edit Handlers ──
+  // ── Doctor Add / Edit Handlers (Guaranteed Mutually Exclusive) ──
   const handleOpenAdd = () => {
     posSound.playClick();
     setEditingDoctorId(null);
-    setIsModalOpen(true);
+    setViewingDoctor(null);
+    setActiveModal('form');
   };
 
   const handleOpenEdit = (doc) => {
     posSound.playClick();
     setEditingDoctorId(doc.id || doc.doctorId);
-    setIsModalOpen(true);
+    setViewingDoctor(null);
+    setActiveModal('form');
+  };
+
+  const handleOpenExport = () => {
+    posSound.playClick();
+    setActiveModal('export');
   };
 
   const handleViewDossier = async (doc) => {
@@ -186,6 +165,7 @@ export default function DoctorsPage() {
     } catch {
       setViewingDoctor(doc);
     }
+    setActiveModal('view');
   };
 
   const handleDelete = async (doc) => {
@@ -198,7 +178,6 @@ export default function DoctorsPage() {
       posSound.playSuccess();
       showToast(`Doctor ${docName} removed from registry.`);
       fetchDoctors();
-      if (viewMode === 'revenue') fetchRevenue();
     } catch (err) {
       alert(err.message || 'Failed to delete doctor');
       posSound.playWarning();
@@ -232,7 +211,7 @@ export default function DoctorsPage() {
       const res = await api.previewDoctorImport(file);
       if (res.success) {
         setPreviewData(res);
-        setPreviewModalOpen(true);
+        setActiveModal('preview');
       } else {
         alert(res.message || 'Failed to parse import file.');
         posSound.playWarning();
@@ -248,9 +227,8 @@ export default function DoctorsPage() {
 
   const handleCommitSuccess = (summary) => {
     setImportSummary(summary);
-    setIsImportSummaryOpen(true);
+    setActiveModal('summary');
     fetchDoctors();
-    if (viewMode === 'revenue') fetchRevenue();
     showToast(`Successfully processed ${summary.total_selected} doctor records!`);
   };
 
@@ -270,22 +248,28 @@ export default function DoctorsPage() {
     csvFileInputRef.current?.click();
   };
 
-  // Button 4: Export JSON
-  const handleTriggerExportJson = () => {
-    posSound.playClick();
-    setExportModalOpen(true);
-  };
-
-  // Button 5: Export CSV
+  // Direct Export CSV (Excel UTF-8-SIG)
   const handleTriggerExportCsv = () => {
     posSound.playClick();
-    setExportModalOpen(true);
+    const query = selectedDoctorIds.length > 0 ? `?ids=${selectedDoctorIds.join(',')}` : '';
+    window.location.href = `/api/doctors/export/csv${query}`;
+    showToast('Exporting doctors to CSV (Excel compatible)...');
   };
 
-  // Button 6: Export PDF
+  // Direct Export PDF (Official Directory)
   const handleTriggerExportPdf = () => {
     posSound.playClick();
-    setExportModalOpen(true);
+    const query = selectedDoctorIds.length > 0 ? `&ids=${selectedDoctorIds.join(',')}` : '';
+    window.location.href = `/api/doctors/export/pdf?style=summary${query}`;
+    showToast('Generating official doctor directory PDF...');
+  };
+
+  // Export JSON
+  const handleTriggerExportJson = () => {
+    posSound.playClick();
+    const query = selectedDoctorIds.length > 0 ? `?ids=${selectedDoctorIds.join(',')}` : '';
+    window.location.href = `/api/doctors/export/json${query}`;
+    showToast('Exporting doctors to JSON format...');
   };
 
   // Button 7: Download CSV Template
@@ -307,14 +291,13 @@ export default function DoctorsPage() {
     posSound.playClick();
     setSelectedDoctorIds([]);
     fetchDoctors();
-    if (viewMode === 'revenue') fetchRevenue();
     showToast('Doctor directory refreshed.');
   };
 
   // Button 10: Open History
   const handleOpenHistory = () => {
     posSound.playClick();
-    setHistoryModalOpen(true);
+    setActiveModal('history');
   };
 
   // Metrics computation
@@ -377,29 +360,8 @@ export default function DoctorsPage() {
           </div>
         </div>
 
-        {/* View Switcher & Audit History */}
+        {/* Audit History */}
         <div className="flex items-center gap-2">
-          {/* Mode Switcher */}
-          <div className="bg-slate-200/80 p-1 rounded-2xl flex items-center gap-1 text-xs font-bold text-slate-600">
-            <button
-              onClick={() => setViewMode('directory')}
-              className={`px-3 py-1.5 rounded-xl transition ${
-                viewMode === 'directory' ? 'bg-white text-blue-700 shadow-sm' : 'hover:text-slate-900'
-              }`}
-            >
-              Directory
-            </button>
-            <button
-              onClick={() => setViewMode('revenue')}
-              className={`px-3 py-1.5 rounded-xl transition flex items-center gap-1 ${
-                viewMode === 'revenue' ? 'bg-white text-blue-700 shadow-sm' : 'hover:text-slate-900'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>Revenue</span>
-            </button>
-          </div>
-
           {/* Audit History Button */}
           <button
             type="button"
@@ -413,107 +375,69 @@ export default function DoctorsPage() {
         </div>
       </div>
 
-      {/* ── 9 MAIN BUTTONS ACTION BAR ── */}
+      {/* ── ACTION BAR: 4 PROPER BUTTONS ── */}
       <div className="bg-white rounded-3xl p-3 sm:p-4 border border-slate-200/80 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Left Button Group: Registration & Primary Actions */}
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {/* The 4 Main Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Button 1: Add Doctor */}
             <button
               type="button"
               onClick={handleOpenAdd}
-              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
+              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
               title="Register a new doctor profile (Ctrl+Alt+A)"
             >
               <UserPlus2 className="w-4 h-4" />
               <span>Add Doctor</span>
             </button>
 
-            {/* Button 2: Import JSON */}
-            <button
-              type="button"
-              disabled={importingFile}
-              onClick={handleTriggerImportJson}
-              className="px-3.5 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs rounded-2xl transition flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
-              title="Import doctors from JSON file with validation & preview"
-            >
-              <FileJson className="w-4 h-4 text-blue-600" />
-              <span>Import JSON</span>
-            </button>
-
-            {/* Button 3: Import CSV */}
+            {/* Button 2: Import CSV */}
             <button
               type="button"
               disabled={importingFile}
               onClick={handleTriggerImportCsv}
-              className="px-3.5 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-1.5 active:scale-95 disabled:opacity-60"
-              title="Import doctors from CSV file with column validation & preview"
+              className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95 disabled:opacity-60"
+              title="Import doctors from CSV file with preview"
             >
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
               <span>Import CSV</span>
             </button>
 
-            <div className="h-6 w-px bg-slate-200 mx-1 hidden sm:block" />
-
-            {/* Button 4: Export JSON */}
-            <button
-              type="button"
-              onClick={handleTriggerExportJson}
-              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-              title="Export doctor records to JSON schema format"
-            >
-              <Download className="w-3.5 h-3.5 text-blue-500" />
-              <span>Export JSON</span>
-            </button>
-
-            {/* Button 5: Export CSV */}
+            {/* Button 3: Export CSV */}
             <button
               type="button"
               onClick={handleTriggerExportCsv}
-              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-              title="Export doctor records to CSV (Excel compatible with UTF-8-SIG)"
+              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+              title="Export doctor records to CSV (Excel compatible)"
             >
-              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <Download className="w-4 h-4 text-emerald-600" />
               <span>Export CSV</span>
             </button>
 
-            {/* Button 6: Export PDF */}
+            {/* Button 4: Export PDF */}
             <button
               type="button"
               onClick={handleTriggerExportPdf}
-              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-              title="Generate professional medical doctor directory or dossier PDF report"
+              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+              title="Download official doctor directory PDF report"
             >
-              <FileText className="w-3.5 h-3.5 text-rose-600" />
+              <FileText className="w-4 h-4 text-rose-600" />
               <span>Export PDF</span>
             </button>
           </div>
 
-          {/* Right Button Group: Templates & Utility */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Button 7: Download CSV Template */}
+          {/* Right Group: CSV Template & Refresh */}
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleDownloadCsvTemplate}
-              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-              title="Download official doctor import template in CSV format"
+              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
+              title="Download official doctor CSV template"
             >
               <Download className="w-3.5 h-3.5 text-slate-400" />
               <span>CSV Template</span>
             </button>
 
-            {/* Button 8: Download JSON Template */}
-            <button
-              type="button"
-              onClick={handleDownloadJsonTemplate}
-              className="px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-              title="Download official doctor import template in JSON format"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-400" />
-              <span>JSON Template</span>
-            </button>
-
-            {/* Button 9: Refresh Doctor List */}
             <button
               type="button"
               onClick={handleRefresh}
@@ -521,16 +445,6 @@ export default function DoctorsPage() {
               title="Refresh Doctor Registry (Ctrl+Alt+R)"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
-
-            {/* Quick Template Guidelines Toggle */}
-            <button
-              type="button"
-              onClick={() => setShowTemplateHelp((prev) => !prev)}
-              className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl transition"
-              title="View CSV/JSON Import Guidelines"
-            >
-              <HelpCircle className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -584,7 +498,7 @@ export default function DoctorsPage() {
               </button>
               <button
                 type="button"
-                onClick={() => setExportModalOpen(true)}
+                onClick={handleOpenExport}
                 className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition flex items-center gap-1.5 shadow-xs"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -645,10 +559,11 @@ export default function DoctorsPage() {
         <div className="relative flex-1 min-w-[240px] max-w-md">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
+            ref={searchInputRef}
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by doctor name, specialization, ID, or phone..."
+            placeholder="Search by doctor name, specialization, ID, or phone... [/]"
             className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 transition"
           />
         </div>
@@ -705,10 +620,8 @@ export default function DoctorsPage() {
         </div>
       </div>
 
-      {/* ── Main Content Area ── */}
-      {viewMode === 'directory' ? (
-        /* ==================== DOCTOR DIRECTORY CARDS ==================== */
-        loading ? (
+      {/* ── Main Content Area: Doctor Directory ── */}
+      {loading ? (
           <div className="flex flex-col items-center justify-center py-24 gap-3">
             <div className="w-10 h-10 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
             <p className="text-xs text-slate-500 font-semibold">Loading doctor registry...</p>
@@ -897,104 +810,23 @@ export default function DoctorsPage() {
               );
             })}
           </div>
-        )
-      ) : (
-        /* ==================== DOCTOR REVENUE REPORT VIEW ==================== */
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
-          <div className="p-5 bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-700 text-white flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h3 className="font-black text-lg">Doctor Consultation &amp; Billing Ledger</h3>
-              <p className="text-xs text-blue-100 mt-0.5">
-                Doctor-wise prescription sales, consultation counts, and gross hospital billing revenue
-              </p>
-            </div>
-            <div className="flex items-center gap-4 text-right">
-              <div>
-                <span className="text-[10px] uppercase tracking-wider text-blue-200 font-bold block">Total Consultations</span>
-                <span className="font-mono font-black text-xl">{revenueData.totalConsultations}</span>
-              </div>
-              <div className="h-8 w-px bg-blue-500/50" />
-              <div>
-                <span className="text-[10px] uppercase tracking-wider text-blue-200 font-bold block">Gross OPD Revenue</span>
-                <span className="font-mono font-black text-xl text-emerald-300">
-                  ₹{Number(revenueData.totalRevenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-              <tr>
-                <th className="py-3 px-4">Doctor</th>
-                <th className="py-3 px-3">Specialization &amp; Dept</th>
-                <th className="py-3 px-3 text-center">Consultations</th>
-                <th className="py-3 px-4 text-right">Total Revenue (₹)</th>
-                <th className="py-3 px-3 text-right">Avg. Ticket (₹)</th>
-                <th className="py-3 px-4 text-center">Last Active</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {revenueLoading ? (
-                <tr>
-                  <td colSpan="6" className="py-12 text-center text-slate-400 font-semibold">
-                    Loading revenue records...
-                  </td>
-                </tr>
-              ) : revenueData.doctors.length === 0 ? (
-                <tr>
-                  <td colSpan="6" className="py-12 text-center text-slate-400">
-                    No doctor consultations or prescription billing history found.
-                  </td>
-                </tr>
-              ) : (
-                revenueData.doctors.map((row, idx) => {
-                  const avg = row.consultationCount > 0 ? row.totalRevenue / row.consultationCount : 0;
-                  return (
-                    <tr key={idx} className="hover:bg-slate-50 transition">
-                      <td className="py-3 px-4 font-bold text-slate-900">
-                        {row.name?.startsWith('Dr.') ? row.name : `Dr. ${row.name}`}
-                        <div className="text-[10px] font-mono text-slate-400 font-normal">
-                          {row.doctorId}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-blue-700">{row.specialization}</div>
-                        <div className="text-[10px] text-slate-400">{row.department}</div>
-                      </td>
-                      <td className="py-3 px-3 text-center font-bold text-slate-800">
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200">
-                          {row.consultationCount}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono font-extrabold text-emerald-700">
-                        ₹{Number(row.totalRevenue).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-slate-600">
-                        ₹{avg.toFixed(2)}
-                      </td>
-                      <td className="py-3 px-4 text-center text-[10px] text-slate-400 font-mono">
-                        {row.lastConsultation ? row.lastConsultation.split('T')[0] : '—'}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
+        )}
 
       {/* ── Quick Dossier Modal ── */}
-      {viewingDoctor && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
-          onClick={() => setViewingDoctor(null)}
-        >
+      {activeModal === 'view' && viewingDoctor && (
+        <GlobalModalPortal>
           <div
-            className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden border border-slate-200"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+            style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+            onClick={() => setActiveModal(null)}
           >
+            <div
+              className="relative w-full max-w-2xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden border border-slate-200"
+              style={{
+                boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
             {/* Header */}
             <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-700 px-6 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-3">
@@ -1012,7 +844,7 @@ export default function DoctorsPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setViewingDoctor(null)}
+                onClick={() => setActiveModal(null)}
                 className="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/35 text-white flex items-center justify-center transition"
               >
                 <X className="w-4 h-4" />
@@ -1105,7 +937,7 @@ export default function DoctorsPage() {
                     const id = viewingDoctor.id || viewingDoctor.doctorId;
                     setViewingDoctor(null);
                     setEditingDoctorId(id);
-                    setIsModalOpen(true);
+                    setActiveModal('form');
                   }}
                   className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition flex items-center gap-1.5"
                 >
@@ -1115,43 +947,58 @@ export default function DoctorsPage() {
             </div>
           </div>
         </div>
+        </GlobalModalPortal>
       )}
 
       {/* ── Interactive CSV & JSON Import Preview Modal ── */}
-      <DoctorImportPreviewModal
-        isOpen={previewModalOpen}
-        previewData={previewData}
-        onClose={() => setPreviewModalOpen(false)}
-        onCommitSuccess={handleCommitSuccess}
-      />
+      {activeModal === 'preview' && previewData && (
+        <DoctorImportPreviewModal
+          isOpen={true}
+          previewData={previewData}
+          onClose={() => {
+            setActiveModal(null);
+            setPreviewData(null);
+          }}
+          onCommitSuccess={handleCommitSuccess}
+        />
+      )}
 
       {/* ── Multi-Format Export Configuration Modal (CSV, JSON, PDF) ── */}
-      <DoctorExportModal
-        isOpen={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
-        totalDoctorsCount={doctors.length}
-        selectedDoctors={selectedDoctorIds}
-        currentDepartment={selectedDept}
-        currentSpecialization={selectedStatus}
-        currentStatus={selectedStatus}
-      />
+      {activeModal === 'export' && (
+        <DoctorExportModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          totalDoctorsCount={doctors.length}
+          selectedDoctors={selectedDoctorIds}
+          currentDepartment={selectedDept}
+          currentSpecialization={selectedStatus}
+          currentStatus={selectedStatus}
+        />
+      )}
 
       {/* ── Import/Export Audit History Modal ── */}
-      <DoctorHistoryModal
-        isOpen={historyModalOpen}
-        onClose={() => setHistoryModalOpen(false)}
-      />
+      {activeModal === 'history' && (
+        <DoctorHistoryModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
 
       {/* ── Commit Result Summary Modal ── */}
-      {isImportSummaryOpen && importSummary && (
-        <div
-          className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in"
-          onClick={() => setIsImportSummaryOpen(false)}
-        >
+      {activeModal === 'summary' && importSummary && (
+        <GlobalModalPortal>
           <div
-            className="relative w-full max-w-2xl bg-white rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden border border-slate-200"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+            style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+            onClick={() => setActiveModal(null)}
           >
+            <div
+              className="relative w-full max-w-2xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden border border-slate-200"
+              style={{
+                boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
             <div className="bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 px-6 py-4 flex items-center justify-between text-white">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center font-bold">
@@ -1168,7 +1015,7 @@ export default function DoctorsPage() {
               </div>
               <button
                 type="button"
-                onClick={() => setIsImportSummaryOpen(false)}
+                onClick={() => setActiveModal(null)}
                 className="w-8 h-8 rounded-xl bg-white/20 hover:bg-white/35 text-white flex items-center justify-center transition"
               >
                 <X className="w-4 h-4" />
@@ -1233,7 +1080,7 @@ export default function DoctorsPage() {
               <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
                 <button
                   type="button"
-                  onClick={() => setIsImportSummaryOpen(false)}
+                  onClick={() => setActiveModal(null)}
                   className="px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl transition text-xs active:scale-95"
                 >
                   Close &amp; Return to Directory
@@ -1242,21 +1089,23 @@ export default function DoctorsPage() {
             </div>
           </div>
         </div>
+        </GlobalModalPortal>
       )}
 
       {/* ── Enterprise Doctor Registration & Edit Modal ── */}
-      <DoctorFormModal
-        isOpen={isModalOpen}
-        doctorId={editingDoctorId}
-        onClose={() => {
-          setIsModalOpen(false);
-          setEditingDoctorId(null);
-        }}
-        onSaved={() => {
-          fetchDoctors();
-          if (viewMode === 'revenue') fetchRevenue();
-        }}
-      />
+      {activeModal === 'form' && (
+        <DoctorFormModal
+          isOpen={true}
+          doctorId={editingDoctorId}
+          onClose={() => {
+            setActiveModal(null);
+            setEditingDoctorId(null);
+          }}
+          onSaved={() => {
+            fetchDoctors();
+          }}
+        />
+      )}
     </div>
   );
 }

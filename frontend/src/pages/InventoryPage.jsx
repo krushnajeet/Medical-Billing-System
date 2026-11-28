@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   PackageSearch,
   AlertTriangle,
@@ -31,6 +32,58 @@ export default function InventoryPage() {
   const [adjustQty, setAdjustQty] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
   const [adjustBatchNo, setAdjustBatchNo] = useState('');
+  const searchInputRef = useRef(null);
+
+  // Centralized Shortcuts Registration for Inventory & Expiry
+  useContextShortcuts(
+    'inventory',
+    {
+      'inventory.search': () => {
+        posSound.playClick();
+        searchInputRef.current?.focus();
+      },
+      'inventory.filter_low_stock': () => {
+        posSound.playClick();
+        setActiveTab('stock');
+      },
+      'inventory.filter_expired': () => {
+        posSound.playClick();
+        setActiveTab('expiring');
+      },
+      'inventory.filter_all': () => {
+        posSound.playClick();
+        setActiveTab('stock');
+        setSearch('');
+      },
+      'inventory.export': () => {
+        posSound.playClick();
+        if (!stockList.length) return;
+        const headers = ['Medicine', 'Generic', 'Batch', 'Stock', 'MRP', 'Cost', 'Expiry'];
+        const rows = stockList.map((s) => [
+          `"${s.name || ''}"`,
+          `"${s.genericName || ''}"`,
+          s.batchNumber || 'N/A',
+          s.stockQuantity || s.currentStock || 0,
+          s.mrp || 0,
+          s.purchaseCost || 0,
+          s.expiryDate || ''
+        ]);
+        const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement('a');
+        link.setAttribute('href', encodedUri);
+        link.setAttribute('download', `Aarogyam_Inventory_Valuation_${new Date().toISOString().slice(0, 10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      },
+      'inventory.refresh': () => {
+        posSound.playClick();
+        loadData();
+      }
+    },
+    [stockList]
+  );
 
   const loadData = async () => {
     try {
@@ -161,10 +214,11 @@ export default function InventoryPage() {
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
               <input
+                ref={searchInputRef}
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search stock by brand or formula..."
+                placeholder="Search stock by brand or formula... [/]"
                 className="w-full pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-emerald-600 transition shadow-xs"
               />
             </div>

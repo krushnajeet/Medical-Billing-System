@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../api';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   Pill,
   Search,
@@ -15,58 +16,189 @@ import {
   Barcode,
   Calendar,
   DollarSign,
-  Tag
+  Tag,
+  Download,
+  Upload,
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+  Eye,
+  MapPin,
+  CheckSquare,
+  Square,
+  TrendingDown,
+  TrendingUp,
+  AlertCircle,
+  HelpCircle,
+  Clock,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+
+import MedicineFormModal from '../components/MedicineFormModal';
+import MedicineDetailModal from '../components/MedicineDetailModal';
+import StockAdjustModal from '../components/StockAdjustModal';
+import MedicineImportModal from '../components/MedicineImportModal';
+import MedicineExportModal from '../components/MedicineExportModal';
+import MedicineCategoriesModal from '../components/MedicineCategoriesModal';
+import MedicineReportsModal from '../components/MedicineReportsModal';
 
 export default function MedicinesPage() {
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
+  const [metrics, setMetrics] = useState({
+    totalMedicines: 0,
+    availableMedicines: 0,
+    lowStockMedicines: 0,
+    outOfStockMedicines: 0,
+    expiredBatchesCount: 0,
+    expiringSoon30Count: 0,
+    totalStockValue: 0,
+    totalMrpValue: 0
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [metricsLoading, setMetricsLoading] = useState(true);
+
+  // Filters & Search
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [selectedSchedule, setSelectedSchedule] = useState('All');
-  const [loading, setLoading] = useState(true);
+  const [selectedManufacturer, setSelectedManufacturer] = useState('All');
+  const [stockStatusTab, setStockStatusTab] = useState('ALL'); // 'ALL', 'IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK', 'EXPIRED'
+  const [sortBy, setSortBy] = useState('name');
+  const [sortOrder, setSortOrder] = useState('asc');
 
-  // Modal State
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingMedicine, setEditingMedicine] = useState(null);
-  const [formData, setFormData] = useState({
-    name: '',
-    genericName: '',
-    category: 'Tablets',
-    manufacturer: '',
-    scheduleCategory: 'OTC',
-    hsnCode: '3004',
-    gstRate: 12,
-    packSize: '10 Tablets/Strip',
-    barcode: '',
-    mrp: '',
-    sellingPrice: '',
-    costPrice: '',
-    reorderLevel: 10,
-    // Initial batch
-    batchNumber: '',
-    expiryDate: '',
-    initialStock: ''
-  });
+  // Multi-selection for batch actions & targeted export
+  const [selectedMedIds, setSelectedMedIds] = useState([]);
 
-  // Batch Viewer Modal
-  const [viewingBatchesMed, setViewingBatchesMed] = useState(null);
-  const [medBatches, setMedBatches] = useState([]);
-  const [loadingBatches, setLoadingBatches] = useState(false);
-  const [isAddBatchOpen, setIsAddBatchOpen] = useState(false);
-  const [newBatchData, setNewBatchData] = useState({
-    batchNumber: '',
-    expiryDate: '',
-    costPrice: '',
-    mrp: '',
-    quantity: ''
-  });
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
+  // Modals state - Strict Single Active Modal
+  // Values: null | 'form' | 'detail' | 'stock' | 'import' | 'export' | 'categories' | 'reports'
+  const [activeModal, setActiveModal] = useState(null);
+  const [editingMedicineId, setEditingMedicineId] = useState(null);
+  const [selectedMedicine, setSelectedMedicine] = useState(null);
+  const [adjustingMedicine, setAdjustingMedicine] = useState(null);
+  const searchInputRef = useRef(null);
+
+  // Notification Toast
+  const [toastMessage, setToastMessage] = useState('');
+  const showToast = (msg, duration = 3000) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), duration);
+  };
+
+  // Mutually Exclusive Modal Managers
+  const closeAllModals = () => {
+    setActiveModal(null);
+  };
+
+  const handleOpenAddMedicine = () => {
+    posSound.playClick();
+    setEditingMedicineId(null);
+    setActiveModal('form');
+  };
+
+  const handleOpenEditMedicine = (med) => {
+    posSound.playClick();
+    setEditingMedicineId(med.id || med.medicineId);
+    setActiveModal('form');
+  };
+
+  const handleOpenDetailModal = (med) => {
+    posSound.playClick();
+    setSelectedMedicine(med);
+    setActiveModal('detail');
+  };
+
+  const handleOpenStockAdjust = (med) => {
+    posSound.playClick();
+    setAdjustingMedicine(med);
+    setActiveModal('stock');
+  };
+
+  const handleOpenImportModal = () => {
+    posSound.playClick();
+    setActiveModal('import');
+  };
+
+  const handleOpenExportModal = () => {
+    posSound.playClick();
+    setActiveModal('export');
+  };
+
+  const handleOpenCategoriesModal = () => {
+    posSound.playClick();
+    setActiveModal('categories');
+  };
+
+  const handleOpenReportsModal = () => {
+    posSound.playClick();
+    setActiveModal('reports');
+  };
+
+  // Centralized Shortcuts Registration for Medicines
+  useContextShortcuts(
+    'medicines',
+    {
+      'medicines.search': () => {
+        posSound.playClick();
+        searchInputRef.current?.focus();
+      },
+      'medicines.add_new': handleOpenAddMedicine,
+      'medicines.edit_selected': () => {
+        const target = selectedMedicine || (medicines.length > 0 ? medicines[0] : null);
+        if (target) handleOpenEditMedicine(target);
+      },
+      'medicines.stock_adjust': () => {
+        const target = selectedMedicine || (medicines.length > 0 ? medicines[0] : null);
+        if (target) handleOpenStockAdjust(target);
+      },
+      'medicines.categories': handleOpenCategoriesModal,
+      'medicines.import': handleOpenImportModal,
+      'medicines.export': handleOpenExportModal,
+      'medicines.reports': handleOpenReportsModal,
+      'medicines.refresh': () => {
+        posSound.playClick();
+        setSelectedMedIds([]);
+        fetchMetrics();
+        fetchMedicines();
+        showToast('Inventory & metrics refreshed.');
+      }
+    },
+    [medicines, selectedMedicine]
+  );
+
+  // Fetch Metrics
+  const fetchMetrics = async () => {
+    try {
+      setMetricsLoading(true);
+      const res = await api.getMedicineMetrics();
+      if (res.success && res.metrics) {
+        setMetrics(res.metrics);
+      }
+    } catch (err) {
+      console.error('Error fetching medicine metrics:', err);
+    } finally {
+      setMetricsLoading(false);
+    }
+  };
+
+  // Fetch Medicines
   const fetchMedicines = async () => {
     try {
       setLoading(true);
-      const res = await api.getMedicines(search, selectedCategory);
+      const extra = {
+        manufacturer: selectedManufacturer,
+        stockStatus: stockStatusTab === 'EXPIRED' ? 'ALL' : stockStatusTab,
+        expiryStatus: stockStatusTab === 'EXPIRED' ? 'EXPIRED' : 'ALL',
+        sortBy: sortBy,
+        sortOrder: sortOrder
+      };
+      const res = await api.getMedicines(search, selectedCategory, extra);
       if (res.success) {
         setMedicines(res.medicines || []);
       }
@@ -77,360 +209,621 @@ export default function MedicinesPage() {
     }
   };
 
-  useEffect(() => {
-    fetchMedicines();
-  }, [search, selectedCategory]);
+  // Fetch Categories
+  const fetchCategories = async () => {
+    try {
+      const res = await api.getCategories();
+      if (res.success) {
+        setCategories(res.categories || []);
+      }
+    } catch (err) {
+      console.error('Error fetching categories:', err);
+    }
+  };
 
   useEffect(() => {
-    async function loadCats() {
-      try {
-        const res = await api.getCategories();
-        if (res.success) {
-          setCategories(res.categories || []);
-        }
-      } catch (err) {
-        console.error('Error fetching categories:', err);
-      }
-    }
-    loadCats();
+    fetchMetrics();
+    fetchCategories();
   }, []);
 
-  const handleOpenAddModal = () => {
-    setEditingMedicine(null);
-    setFormData({
-      name: '',
-      genericName: '',
-      category: 'Tablets',
-      manufacturer: '',
-      scheduleCategory: 'OTC',
-      hsnCode: '3004',
-      gstRate: 12,
-      packSize: '10 Tablets/Strip',
-      barcode: '',
-      mrp: '',
-      sellingPrice: '',
-      costPrice: '',
-      reorderLevel: 10,
-      batchNumber: '',
-      expiryDate: '',
-      initialStock: ''
-    });
-    setIsModalOpen(true);
+  useEffect(() => {
+    fetchMedicines();
+    setCurrentPage(1);
+  }, [search, selectedCategory, selectedManufacturer, stockStatusTab, sortBy, sortOrder]);
+
+  const handleRefresh = () => {
+    posSound.playClick();
+    setSelectedMedIds([]);
+    fetchMetrics();
+    fetchMedicines();
+    showToast('Inventory & metrics refreshed.');
   };
 
-  const handleOpenEditModal = (med) => {
-    setEditingMedicine(med);
-    setFormData({
-      name: med.name || '',
-      genericName: med.genericName || '',
-      category: med.category || 'Tablets',
-      manufacturer: med.manufacturer || '',
-      scheduleCategory: med.scheduleCategory || 'OTC',
-      hsnCode: med.hsnCode || '3004',
-      gstRate: med.gstRate || 12,
-      packSize: med.packSize || '10 Tablets/Strip',
-      barcode: med.barcode || '',
-      mrp: med.mrp || '',
-      sellingPrice: med.sellingPrice || '',
-      costPrice: med.costPrice || '',
-      reorderLevel: med.reorderLevel || 10,
-      batchNumber: '',
-      expiryDate: '',
-      initialStock: ''
-    });
-    setIsModalOpen(true);
+  // Extract unique manufacturers for dropdown filter
+  const manufacturers = Array.from(
+    new Set(medicines.map((m) => m.manufacturer).filter(Boolean))
+  ).sort();
+
+  // Selection Handlers
+  const handleToggleSelect = (medId) => {
+    setSelectedMedIds((prev) =>
+      prev.includes(medId) ? prev.filter((id) => id !== medId) : [...prev, medId]
+    );
   };
 
-  const handleSubmitMedicine = async (e) => {
-    e.preventDefault();
-    try {
-      const payload = {
-        name: formData.name,
-        genericName: formData.genericName,
-        category: formData.category,
-        manufacturer: formData.manufacturer,
-        scheduleCategory: formData.scheduleCategory,
-        hsnCode: formData.hsnCode,
-        gstRate: Number(formData.gstRate),
-        packSize: formData.packSize,
-        barcode: formData.barcode,
-        mrp: Number(formData.mrp) || 0,
-        sellingPrice: Number(formData.sellingPrice || formData.mrp) || 0,
-        costPrice: Number(formData.costPrice) || 0,
-        reorderLevel: Number(formData.reorderLevel) || 10
-      };
+  const handleSelectAll = () => {
+    const pageIds = paginatedMedicines.map((m) => m.medicineId || m.id);
+    setSelectedMedIds(pageIds);
+  };
 
-      if (!editingMedicine && formData.batchNumber && formData.initialStock) {
-        payload.initialBatch = {
-          batchNumber: formData.batchNumber,
-          expiryDate: formData.expiryDate,
-          quantity: Number(formData.initialStock),
-          costPrice: Number(formData.costPrice || 0),
-          mrp: Number(formData.mrp || 0)
-        };
-      }
+  const handleDeselectAll = () => {
+    setSelectedMedIds([]);
+  };
 
-      if (editingMedicine) {
-        await api.updateMedicine(editingMedicine.id, payload);
-      } else {
-        await api.createMedicine(payload);
-      }
-
-      posSound.playSuccess();
-      setIsModalOpen(false);
-      fetchMedicines();
-    } catch (err) {
-      posSound.playWarning();
-      alert(`Error saving medicine: ${err.message || 'Operation failed'}`);
+  // Delete Medicine
+  const handleDelete = async (med) => {
+    const medName = med.name || 'this medicine';
+    if (!confirm(`Are you sure you want to remove "${medName}" from catalogue? This action is audited.`)) {
+      return;
     }
-  };
-
-  const handleDeleteMedicine = async (id, name) => {
-    if (!confirm(`Are you sure you want to remove "${name}" from catalog?`)) return;
     try {
-      await api.deleteMedicine(id);
+      await api.deleteMedicine(med.id || med.medicineId);
       posSound.playSuccess();
+      showToast(`Medicine "${medName}" removed from catalogue.`);
       fetchMedicines();
+      fetchMetrics();
     } catch (err) {
       alert(err.message || 'Failed to delete medicine');
     }
   };
 
-  // View Batches for a specific medicine
-  const handleViewBatches = async (med) => {
-    setViewingBatchesMed(med);
-    setLoadingBatches(true);
-    try {
-      const res = await api.getBatches(med.id);
-      if (res.success) {
-        setMedBatches(res.batches || []);
-      }
-    } catch (err) {
-      console.error('Error fetching batches:', err);
-    } finally {
-      setLoadingBatches(false);
-    }
-  };
-
-  const handleAddBatchSubmit = async (e) => {
-    e.preventDefault();
-    if (!viewingBatchesMed) return;
-    try {
-      await api.createBatch({
-        medicineId: viewingBatchesMed.id,
-        medicineName: viewingBatchesMed.name,
-        batchNumber: newBatchData.batchNumber,
-        expiryDate: newBatchData.expiryDate,
-        costPrice: Number(newBatchData.costPrice) || 0,
-        mrp: Number(newBatchData.mrp || viewingBatchesMed.mrp) || 0,
-        quantity: Number(newBatchData.quantity) || 0
-      });
-      posSound.playSuccess();
-      setIsAddBatchOpen(false);
-      setNewBatchData({ batchNumber: '', expiryDate: '', costPrice: '', mrp: '', quantity: '' });
-      handleViewBatches(viewingBatchesMed);
-      fetchMedicines();
-    } catch (err) {
-      alert(err.message || 'Failed to create batch');
-    }
-  };
-
-  // Filter medicines by schedule
-  const filteredMedicines = medicines.filter((m) => {
-    if (selectedSchedule !== 'All' && m.scheduleCategory !== selectedSchedule) return false;
-    return true;
-  });
+  // Pagination calculation
+  const totalPages = Math.ceil(medicines.length / pageSize) || 1;
+  const paginatedMedicines = medicines.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize
+  );
 
   return (
-    <div className="p-4 sm:p-6 space-y-4 max-w-7xl mx-auto select-none animate-fade-in">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Medicines & Formulations Master</span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono font-bold">
-              {medicines.length} Catalogued
-            </span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Salt formulas, regulatory schedule categories, pack sizing & multi-batch records
-          </p>
+    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-5 animate-fade-in text-slate-800">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed bottom-6 right-6 z-[2000] px-4 py-3 bg-slate-900 text-white text-xs font-bold rounded-2xl shadow-xl flex items-center gap-2 border border-slate-700 animate-fade-in">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+          <span>{toastMessage}</span>
+        </div>
+      )}
+
+      {/* ── TOP HEADER ── */}
+      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-700 via-indigo-700 to-sky-600 flex items-center justify-center text-white shadow-md shadow-blue-500/20">
+            <Pill className="w-6 h-6 text-white" strokeWidth={2.3} />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
+                Medicine &amp; Inventory Management
+              </h1>
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono font-bold">
+                {metrics.totalMedicines} Formulations
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">
+              Comprehensive drug formulary, FEFO batch tracking, barcode lookup &amp; stock valuation
+            </p>
+          </div>
         </div>
 
+        {/* Quick Report Link */}
         <button
-          onClick={handleOpenAddModal}
-          className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition shadow-md shadow-emerald-600/20 flex items-center gap-2"
+          type="button"
+          onClick={handleOpenReportsModal}
+          className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition shadow-2xs flex items-center gap-1.5 active:scale-95"
         >
-          <Plus className="w-4 h-4" />
-          <span>Add New Medicine</span>
+          <FileText className="w-4 h-4 text-indigo-600" />
+          <span>Inventory Reports</span>
         </button>
       </div>
 
-      {/* Filter & Search Bar */}
-      <div className="bg-white rounded-2xl p-3 sm:p-4 border border-slate-200/90 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 flex-1 min-w-[280px]">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by brand name, generic salt, manufacturer, barcode..."
-              className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:border-emerald-600 focus:bg-white transition"
-            />
+      {/* ── 1. SUMMARY METRICS DASHBOARD CARDS ── */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+        {/* Total Medicines */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Total Items</span>
+            <Pill className="w-4 h-4 text-blue-600" />
           </div>
-
-          {/* Schedule Filter */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1 text-xs">
-            <Filter className="w-3.5 h-3.5 text-slate-500" />
-            <select
-              value={selectedSchedule}
-              onChange={(e) => setSelectedSchedule(e.target.value)}
-              className="bg-transparent font-semibold text-slate-700 focus:outline-none cursor-pointer text-xs"
-            >
-              <option value="All">All Schedules</option>
-              <option value="OTC">OTC (General)</option>
-              <option value="Rx">Rx (Prescription)</option>
-              <option value="H">Schedule H</option>
-              <option value="H1">Schedule H1</option>
-              <option value="NRx">NRx (Narcotic)</option>
-            </select>
+          <div className="font-mono font-black text-lg text-slate-900">
+            {metrics.totalMedicines}
           </div>
+          <span className="text-[10px] text-slate-400 font-medium">Catalogued Formulations</span>
         </div>
 
-        {/* Category Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {['All', ...categories.slice(0, 6)].map((cat) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition ${
-                selectedCategory === cat
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-50 hover:bg-slate-100 text-slate-600 border border-slate-200/60'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
+        {/* Available Medicines */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between text-emerald-600 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Available</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="font-mono font-black text-lg text-emerald-700">
+            {metrics.availableMedicines}
+          </div>
+          <span className="text-[10px] text-emerald-600/80 font-medium">In Healthy Stock</span>
+        </div>
+
+        {/* Low Stock Medicines */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between text-amber-600 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Low Stock</span>
+            <TrendingDown className="w-4 h-4 text-amber-600" />
+          </div>
+          <div className="font-mono font-black text-lg text-amber-700">
+            {metrics.lowStockMedicines}
+          </div>
+          <span className="text-[10px] text-amber-600/80 font-medium">Below Reorder Level</span>
+        </div>
+
+        {/* Out of Stock Medicines */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between text-rose-600 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Out of Stock</span>
+            <AlertCircle className="w-4 h-4 text-rose-600" />
+          </div>
+          <div className="font-mono font-black text-lg text-rose-700">
+            {metrics.outOfStockMedicines}
+          </div>
+          <span className="text-[10px] text-rose-600/80 font-medium">Zero Shelf Inventory</span>
+        </div>
+
+        {/* Expired Medicines */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between text-rose-700 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Expired Batches</span>
+            <AlertTriangle className="w-4 h-4 text-rose-700" />
+          </div>
+          <div className="font-mono font-black text-lg text-rose-800">
+            {metrics.expiredBatchesCount}
+          </div>
+          <span className="text-[10px] text-rose-700/80 font-medium">Non-billable Quarantine</span>
+        </div>
+
+        {/* Expiring Soon */}
+        <div className="bg-white rounded-2xl p-3.5 border border-slate-200/80 shadow-2xs">
+          <div className="flex items-center justify-between text-amber-600 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Expiring &lt;30d</span>
+            <Clock className="w-4 h-4 text-amber-600" />
+          </div>
+          <div className="font-mono font-black text-lg text-amber-800">
+            {metrics.expiringSoon30Count}
+          </div>
+          <span className="text-[10px] text-amber-600/80 font-medium">Priority Dispense</span>
+        </div>
+
+        {/* Total Stock Value */}
+        <div className="bg-gradient-to-br from-blue-700 to-indigo-800 rounded-2xl p-3.5 text-white shadow-sm col-span-2 sm:col-span-1">
+          <div className="flex items-center justify-between text-blue-200 mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Total Value</span>
+            <DollarSign className="w-4 h-4 text-blue-300" />
+          </div>
+          <div className="font-mono font-black text-base text-white truncate">
+            ₹{Number(metrics.totalStockValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </div>
+          <span className="text-[10px] text-blue-200 block truncate">
+            MRP: ₹{Number(metrics.totalMrpValue || 0).toLocaleString('en-IN', { minimumFractionDigits: 0 })}
+          </span>
         </div>
       </div>
 
-      {/* Medicines Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[11px]">
-                <th className="py-2.5 px-4">Medicine Brand</th>
-                <th className="py-2.5 px-4">Generic Composition</th>
-                <th className="py-2.5 px-3">Category</th>
-                <th className="py-2.5 px-3 text-center">Schedule</th>
-                <th className="py-2.5 px-3 text-center">Stock</th>
-                <th className="py-2.5 px-3 text-right">Retail MRP</th>
-                <th className="py-2.5 px-3 text-right">Selling Rate</th>
-                <th className="py-2.5 px-4 text-center">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {loading ? (
+      {/* ── 2. ACTION BAR (Primary Buttons) ── */}
+      <div className="bg-white rounded-3xl p-3 sm:p-4 border border-slate-200/80 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Button 1: Add Medicine */}
+            <button
+              type="button"
+              onClick={handleOpenAddMedicine}
+              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Medicine</span>
+            </button>
+
+            {/* Button 2: Import Medicines */}
+            <button
+              type="button"
+              onClick={handleOpenImportModal}
+              className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95"
+            >
+              <Upload className="w-4 h-4 text-emerald-600" />
+              <span>Import (Excel/CSV)</span>
+            </button>
+
+            {/* Button 3: Export Medicines */}
+            <button
+              type="button"
+              onClick={handleOpenExportModal}
+              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+            >
+              <Download className="w-4 h-4 text-emerald-600" />
+              <span>Export (Excel/PDF)</span>
+            </button>
+
+            {/* Button 4: Categories */}
+            <button
+              type="button"
+              onClick={handleOpenCategoriesModal}
+              className="px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
+            >
+              <Tag className="w-4 h-4 text-blue-600" />
+              <span>Categories</span>
+            </button>
+          </div>
+
+          {/* Right Group: Refresh & Quick Template */}
+          <div className="flex items-center gap-2">
+            <a
+              href={api.medicineXlsxTemplateUrl}
+              download="aarogyam_medicine_template.xlsx"
+              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
+              title="Download Excel import template"
+            >
+              <Download className="w-3.5 h-3.5 text-slate-400" />
+              <span>Excel Template</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={handleRefresh}
+              className="p-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl transition active:scale-95"
+              title="Refresh Medicine List"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Multi-Selection Floating Action Strip */}
+        {selectedMedIds.length > 0 && (
+          <div className="mt-3 p-2.5 bg-blue-50 border border-blue-200 rounded-2xl flex items-center justify-between text-xs animate-fade-in">
+            <div className="flex items-center gap-2">
+              <span className="font-extrabold text-blue-950 font-mono">
+                {selectedMedIds.length}
+              </span>
+              <span className="text-blue-800 font-medium">medicines selected for targeted export or review</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDeselectAll}
+                className="px-2.5 py-1 text-slate-600 hover:text-slate-900 font-semibold"
+              >
+                Clear Selection
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenExportModal}
+                className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Selected</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* ── 3. SEARCH & ADVANCED FILTERS ── */}
+      <div className="bg-white rounded-3xl p-3 sm:p-4 border border-slate-200/80 shadow-2xs space-y-3">
+        {/* Quick Tabs */}
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-1 text-xs font-bold border-b border-slate-100">
+          {[
+            { id: 'ALL', label: 'All Medicines', count: metrics.totalMedicines },
+            { id: 'IN_STOCK', label: 'In Stock', count: metrics.availableMedicines },
+            { id: 'LOW_STOCK', label: 'Low Stock Alerts', count: metrics.lowStockMedicines },
+            { id: 'OUT_OF_STOCK', label: 'Out of Stock', count: metrics.outOfStockMedicines },
+            { id: 'EXPIRED', label: 'Expired Batches', count: metrics.expiredBatchesCount }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStockStatusTab(tab.id)}
+              className={`px-3.5 py-2 rounded-xl transition flex items-center gap-1.5 shrink-0 ${
+                stockStatusTab === tab.id
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
+                  stockStatusTab === tab.id ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'
+                }`}
+              >
+                {tab.count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Filter Bar */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Live Search */}
+          <div className="relative flex-1 min-w-[240px]">
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by medicine name, generic salt, ID, barcode, or batch... [/]"
+              className="w-full pl-9 pr-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-blue-500 outline-none"
+            />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          </div>
+
+          {/* Category Dropdown */}
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 outline-none"
+          >
+            <option value="All">All Categories</option>
+            {categories.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+
+          {/* Manufacturer Dropdown */}
+          <select
+            value={selectedManufacturer}
+            onChange={(e) => setSelectedManufacturer(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 outline-none"
+          >
+            <option value="All">All Manufacturers</option>
+            {manufacturers.map((m) => (
+              <option key={m} value={m}>{m}</option>
+            ))}
+          </select>
+
+          {/* Sort By Dropdown */}
+          <select
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:bg-white focus:border-blue-500 outline-none"
+          >
+            <option value="name">Sort by Name</option>
+            <option value="stock">Sort by Available Stock</option>
+            <option value="expiry">Sort by Expiry Date (FEFO)</option>
+            <option value="price">Sort by Price (MRP)</option>
+            <option value="id">Sort by Medicine ID</option>
+          </select>
+
+          {/* Clear Filters */}
+          {(search || selectedCategory !== 'All' || selectedManufacturer !== 'All' || stockStatusTab !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setSelectedCategory('All');
+                setSelectedManufacturer('All');
+                setStockStatusTab('ALL');
+              }}
+              className="text-xs font-bold text-slate-500 hover:text-rose-600 transition flex items-center gap-1 px-2 py-1"
+            >
+              <X className="w-3.5 h-3.5" /> Clear Filters
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── 4. MEDICINE LIST DATA TABLE ── */}
+      <div className="bg-white rounded-3xl border border-slate-200/80 shadow-2xs overflow-hidden">
+        {loading ? (
+          <div className="py-24 text-center text-slate-400 font-semibold flex flex-col items-center gap-2">
+            <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+            <span className="text-xs">Loading medicine catalogue...</span>
+          </div>
+        ) : medicines.length === 0 ? (
+          /* Empty State */
+          <div className="py-20 text-center px-6 space-y-3">
+            <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-600 mx-auto flex items-center justify-center">
+              <Pill className="w-8 h-8" />
+            </div>
+            <h3 className="font-black text-base text-slate-900">No medicines found matching filters</h3>
+            <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              Try clearing your search query or catalog a new medicine formulation with "+ Add Medicine".
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
                 <tr>
-                  <td colSpan="8" className="py-10 text-center text-slate-400 text-xs">
-                    Loading medicine catalog...
-                  </td>
+                  <th className="py-3 px-3 text-center">
+                    <input
+                      type="checkbox"
+                      checked={
+                        paginatedMedicines.length > 0 &&
+                        paginatedMedicines.every((m) => selectedMedIds.includes(m.medicineId || m.id))
+                      }
+                      onChange={(e) => {
+                        if (e.target.checked) handleSelectAll();
+                        else handleDeselectAll();
+                      }}
+                      className="w-4 h-4 rounded text-blue-600"
+                    />
+                  </th>
+                  <th className="py-3 px-3">Item ID</th>
+                  <th className="py-3 px-4">Medicine Name &amp; Salt</th>
+                  <th className="py-3 px-3">Category &amp; Form</th>
+                  <th className="py-3 px-3">Manufacturer &amp; Rack</th>
+                  <th className="py-3 px-3 text-center">Available Stock</th>
+                  <th className="py-3 px-3 text-right">Cost Price (₹)</th>
+                  <th className="py-3 px-3 text-right">MRP (₹)</th>
+                  <th className="py-3 px-3 text-right">Selling Price (₹)</th>
+                  <th className="py-3 px-3 text-center">Active Batch &amp; Expiry</th>
+                  <th className="py-3 px-4 text-center">Actions</th>
                 </tr>
-              ) : filteredMedicines.length === 0 ? (
-                <tr>
-                  <td colSpan="8" className="py-10 text-center text-slate-400 text-xs">
-                    No medicines match the selected filter.
-                  </td>
-                </tr>
-              ) : (
-                filteredMedicines.map((med) => {
-                  const stock = med.stock || 0;
-                  const isLow = stock <= (med.reorderLevel || 10);
-                  const isOut = stock === 0;
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium">
+                {paginatedMedicines.map((med) => {
+                  const medId = med.medicineId || med.id;
+                  const isSelected = selectedMedIds.includes(medId);
+                  const activeB = med.activeBatch;
+                  const stock = med.totalStock || 0;
+                  const minStock = med.minimumStock || 10;
+                  const isExpired = med.isExpired;
+                  const isLow = stock <= minStock;
 
                   return (
-                    <tr key={med.id} className="hover:bg-slate-50/80 transition table-row-hover">
-                      <td className="py-2.5 px-4">
-                        <div className="font-extrabold text-slate-900 text-xs sm:text-sm">{med.name}</div>
-                        <div className="text-[11px] text-slate-500 font-mono mt-0.5">
-                          {med.manufacturer || 'General Pharma'} {med.barcode ? `• ${med.barcode}` : ''}
+                    <tr
+                      key={medId}
+                      className={`hover:bg-slate-50/80 transition ${isSelected ? 'bg-blue-50/40' : ''}`}
+                    >
+                      {/* Checkbox */}
+                      <td className="py-3 px-3 text-center">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => handleToggleSelect(medId)}
+                          className="w-4 h-4 rounded text-blue-600"
+                        />
+                      </td>
+
+                      {/* Item ID */}
+                      <td className="py-3 px-3 font-mono font-bold text-slate-900 text-[11px]">
+                        {med.medicineId || med.id}
+                      </td>
+
+                      {/* Medicine Name & Salt */}
+                      <td className="py-3 px-4">
+                        <div
+                          onClick={() => handleOpenDetailModal(med)}
+                          className="font-bold text-slate-900 hover:text-blue-600 cursor-pointer flex items-center gap-1.5"
+                        >
+                          <span>{med.name}</span>
+                          {med.prescriptionRequired && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 font-bold">
+                              Rx
+                            </span>
+                          )}
+                        </div>
+                        {med.genericName && (
+                          <div className="text-[10px] text-slate-400 font-normal truncate max-w-xs">
+                            {med.genericName}
+                          </div>
+                        )}
+                      </td>
+
+                      {/* Category & Type */}
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-700">{med.category}</div>
+                        <span className="text-[10px] text-slate-400 font-normal">
+                          {med.medicineType || 'Tablet'} • {med.unit || 'Strip'}
+                        </span>
+                      </td>
+
+                      {/* Manufacturer & Location */}
+                      <td className="py-3 px-3">
+                        <div className="text-slate-800 font-medium truncate max-w-[140px]">
+                          {med.manufacturer || '—'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-slate-400" />
+                          <span>{med.rack || med.storageLocation || 'Unassigned'}</span>
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-4">
-                        <div className="text-slate-800 font-semibold text-xs leading-snug">{med.genericName}</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">{med.packSize}</div>
+                      {/* Available Stock */}
+                      <td className="py-3 px-3 text-center font-mono">
+                        {stock === 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 font-black text-[10px]">
+                            OUT OF STOCK
+                          </span>
+                        ) : isLow ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold text-[10px]">
+                            {stock} (Low &le;{minStock})
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
+                            {stock} {med.unit || ''}
+                          </span>
+                        )}
                       </td>
 
-                      <td className="py-2.5 px-3">
-                        <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-semibold">
-                          {med.category}
-                        </span>
+                      {/* Cost Price */}
+                      <td className="py-3 px-3 text-right font-mono text-slate-500">
+                        ₹{activeB ? Number(activeB.purchasePrice || 0).toFixed(2) : '—'}
                       </td>
 
-                      <td className="py-2.5 px-3 text-center">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wide ${
-                            med.scheduleCategory === 'Rx'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : med.scheduleCategory === 'H1'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : med.scheduleCategory === 'NRx'
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          }`}
-                        >
-                          {med.scheduleCategory || 'OTC'}
-                        </span>
+                      {/* MRP */}
+                      <td className="py-3 px-3 text-right font-mono text-slate-700 font-semibold">
+                        ₹{activeB ? Number(activeB.mrp || 0).toFixed(2) : '—'}
                       </td>
 
-                      <td className="py-2.5 px-3 text-center">
-                        <span
-                          className={`px-2.5 py-0.5 rounded-lg text-xs font-mono font-bold border ${
-                            isOut
-                              ? 'bg-rose-50 text-rose-800 border-rose-200'
-                              : isLow
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          }`}
-                        >
-                          {stock}
-                        </span>
+                      {/* Selling Price */}
+                      <td className="py-3 px-3 text-right font-mono font-extrabold text-emerald-700">
+                        ₹{activeB ? Number(activeB.sellingPrice || 0).toFixed(2) : '—'}
                       </td>
 
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800 text-xs sm:text-sm">
-                        ₹{Number(med.mrp || 0).toFixed(2)}
+                      {/* Active Batch & Expiry */}
+                      <td className="py-3 px-3 text-center">
+                        {activeB ? (
+                          <div>
+                            <div className="font-mono font-bold text-slate-800 text-[11px]">
+                              {activeB.batchNumber}
+                            </div>
+                            <div className="text-[10px] mt-0.5">
+                              {isExpired ? (
+                                <span className="text-rose-600 font-bold">Expired</span>
+                              ) : med.nearestDaysToExpiry !== null && med.nearestDaysToExpiry <= 60 ? (
+                                <span className="text-amber-600 font-bold">
+                                  {(activeB.expiryDate || '').split('T')[0]} ({med.nearestDaysToExpiry}d)
+                                </span>
+                              ) : (
+                                <span className="text-slate-400 font-mono">
+                                  {(activeB.expiryDate || '').split('T')[0]}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-slate-400 text-[10px]">—</span>
+                        )}
                       </td>
 
-                      <td className="py-2.5 px-3 text-right font-mono font-extrabold text-emerald-700 text-xs sm:text-sm">
-                        ₹{Number(med.sellingPrice || med.mrp || 0).toFixed(2)}
-                      </td>
-
-                      <td className="py-2.5 px-4 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
+                      {/* Actions */}
+                      <td className="py-3 px-4 text-center">
+                        <div className="flex items-center justify-center gap-1">
                           <button
-                            onClick={() => handleViewBatches(med)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition btn-tactile"
-                            title="Manage Batches"
+                            type="button"
+                            onClick={() => handleOpenDetailModal(med)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                            title="View Details Dossier"
                           >
-                            <Boxes className="w-3.5 h-3.5" />
+                            <Eye className="w-3.5 h-3.5" />
                           </button>
-
                           <button
-                            onClick={() => handleOpenEditModal(med)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 transition"
-                            title="Edit Medicine"
+                            type="button"
+                            onClick={() => handleOpenEditMedicine(med)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                            title="Edit Formulation"
                           >
                             <Edit className="w-3.5 h-3.5" />
                           </button>
-
                           <button
-                            onClick={() => handleDeleteMedicine(med.id, med.name)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition"
-                            title="Delete"
+                            type="button"
+                            onClick={() => handleOpenStockAdjust(med)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition"
+                            title="Add or Adjust Stock"
+                          >
+                            <Boxes className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(med)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+                            title="Remove Medicine"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -438,352 +831,159 @@ export default function MedicinesPage() {
                       </td>
                     </tr>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* ── 5. PAGINATION BAR ── */}
+        {medicines.length > 0 && (
+          <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-slate-500">
+              <span>Showing</span>
+              <span className="font-mono font-bold text-slate-800">
+                {(currentPage - 1) * pageSize + 1} - {Math.min(currentPage * pageSize, medicines.length)}
+              </span>
+              <span>of</span>
+              <span className="font-mono font-bold text-slate-800">{medicines.length}</span>
+              <span>formulations</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 outline-none"
+              >
+                <option value={10}>10 / page</option>
+                <option value={15}>15 / page</option>
+                <option value={25}>25 / page</option>
+                <option value={50}>50 / page</option>
+              </select>
+
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 transition"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <span className="font-mono font-bold px-2 text-slate-800">
+                {currentPage} / {totalPages}
+              </span>
+
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="p-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-40 transition"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Add / Edit Medicine Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="w-full max-w-2xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-5 bg-slate-900 text-white flex items-center justify-between">
-              <div>
-                <h3 className="font-extrabold text-sm tracking-tight">
-                  {editingMedicine ? 'Edit Medicine Master Record' : 'Register New Medicine Formulation'}
-                </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  Standard HSN, Tax parameters, generic active salt & schedule
-                </p>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* ── ALL MODALS (Strictly Mutually Exclusive) ── */}
 
-            <form onSubmit={handleSubmitMedicine} className="p-6 overflow-y-auto space-y-4 text-xs flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Brand Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                    placeholder="e.g. Dolo 650"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Generic Salt / Formula *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.genericName}
-                    onChange={(e) => setFormData({ ...formData, genericName: e.target.value })}
-                    placeholder="e.g. Paracetamol 650mg"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Dosage Category</label>
-                  <select
-                    value={formData.category}
-                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                  >
-                    <option value="Tablets">Tablets</option>
-                    <option value="Syrups">Syrups</option>
-                    <option value="Capsules">Capsules</option>
-                    <option value="Injections">Injections</option>
-                    <option value="Ointments">Ointments</option>
-                    <option value="Drops">Drops</option>
-                    <option value="Surgicals">Surgicals</option>
-                    <option value="Others">Others</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Manufacturer</label>
-                  <input
-                    type="text"
-                    value={formData.manufacturer}
-                    onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
-                    placeholder="e.g. Micro Labs Ltd."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Regulatory Schedule</label>
-                  <select
-                    value={formData.scheduleCategory}
-                    onChange={(e) => setFormData({ ...formData, scheduleCategory: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-                  >
-                    <option value="OTC">OTC (Over the counter)</option>
-                    <option value="Rx">Rx (Prescription required)</option>
-                    <option value="H">Schedule H</option>
-                    <option value="H1">Schedule H1 (High restriction)</option>
-                    <option value="NRx">NRx (Narcotics / Psychotropic)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Packaging Strip Sizing</label>
-                  <input
-                    type="text"
-                    value={formData.packSize}
-                    onChange={(e) => setFormData({ ...formData, packSize: e.target.value })}
-                    placeholder="e.g. 15 Tablets/Strip"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Barcode / SKU</label>
-                  <input
-                    type="text"
-                    value={formData.barcode}
-                    onChange={(e) => setFormData({ ...formData, barcode: e.target.value })}
-                    placeholder="e.g. 8901043001234"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">GST Tax Rate (%)</label>
-                  <select
-                    value={formData.gstRate}
-                    onChange={(e) => setFormData({ ...formData, gstRate: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-mono"
-                  >
-                    <option value="0">0% (Nil / Exempt)</option>
-                    <option value="5">5% (Essential life-saving)</option>
-                    <option value="12">12% (Standard formulations)</option>
-                    <option value="18">18% (Cosmetic / Sanitizers)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Retail MRP (₹) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    required
-                    value={formData.mrp}
-                    onChange={(e) => setFormData({ ...formData, mrp: e.target.value })}
-                    placeholder="e.g. 30.50"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Shop Selling Price (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={formData.sellingPrice}
-                    onChange={(e) => setFormData({ ...formData, sellingPrice: e.target.value })}
-                    placeholder="Leave empty to use MRP"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                  />
-                </div>
-              </div>
-
-              {/* Initial Batch Registration (Only when creating) */}
-              {!editingMedicine && (
-                <div className="pt-4 border-t border-slate-200 space-y-3">
-                  <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                    <Boxes className="w-4 h-4 text-emerald-600" />
-                    <span>Initial Stock Batch (Optional)</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">Batch Number</label>
-                      <input
-                        type="text"
-                        value={formData.batchNumber}
-                        onChange={(e) => setFormData({ ...formData, batchNumber: e.target.value })}
-                        placeholder="e.g. B-9402"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">Expiry Date (YYYY-MM)</label>
-                      <input
-                        type="month"
-                        value={formData.expiryDate}
-                        onChange={(e) => setFormData({ ...formData, expiryDate: e.target.value })}
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-600 mb-1">Stock Quantity</label>
-                      <input
-                        type="number"
-                        value={formData.initialStock}
-                        onChange={(e) => setFormData({ ...formData, initialStock: e.target.value })}
-                        placeholder="e.g. 100"
-                        className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-4 border-t border-slate-200 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold rounded-xl"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold rounded-xl shadow-md shadow-emerald-600/20"
-                >
-                  {editingMedicine ? 'Update Medicine' : 'Save Medicine to Catalog'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {/* 1. Add / Edit Medicine Form Modal */}
+      {activeModal === 'form' && (
+        <MedicineFormModal
+          isOpen={true}
+          onClose={() => {
+            setActiveModal(null);
+            setEditingMedicineId(null);
+          }}
+          medicineId={editingMedicineId}
+          categories={categories}
+          onSaved={() => {
+            fetchMedicines();
+            fetchMetrics();
+          }}
+        />
       )}
 
-      {/* Batches Viewer Drawer */}
-      {viewingBatchesMed && (
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-sm">
-                  Batches for {viewingBatchesMed.name}
-                </h3>
-                <p className="text-xs text-slate-400">
-                  FEFO sequence order tracking
-                </p>
-              </div>
-              <button
-                onClick={() => setViewingBatchesMed(null)}
-                className="p-1 rounded-lg bg-slate-800 text-slate-300 hover:text-white"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      {/* 2. Medicine Detail Modal */}
+      {activeModal === 'detail' && selectedMedicine && (
+        <MedicineDetailModal
+          isOpen={true}
+          onClose={() => {
+            setActiveModal(null);
+            setSelectedMedicine(null);
+          }}
+          medicine={selectedMedicine}
+          onEdit={(med) => handleOpenEditMedicine(med)}
+          onAdjustStock={(med) => handleOpenStockAdjust(med)}
+        />
+      )}
 
-            <div className="p-4 space-y-4 flex-1 overflow-y-auto">
-              <div className="flex items-center justify-between">
-                <div className="text-xs text-slate-500 font-mono">
-                  Total Active Batches: {medBatches.length}
-                </div>
-                <button
-                  onClick={() => setIsAddBatchOpen(!isAddBatchOpen)}
-                  className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 font-bold rounded-lg text-xs flex items-center gap-1"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Batch</span>
-                </button>
-              </div>
+      {/* 3. Stock Adjustment Modal */}
+      {activeModal === 'stock' && adjustingMedicine && (
+        <StockAdjustModal
+          isOpen={true}
+          onClose={() => {
+            setActiveModal(null);
+            setAdjustingMedicine(null);
+          }}
+          medicine={adjustingMedicine}
+          onAdjusted={() => {
+            fetchMedicines();
+            fetchMetrics();
+          }}
+        />
+      )}
 
-              {/* Add Batch Form inline */}
-              {isAddBatchOpen && (
-                <form onSubmit={handleAddBatchSubmit} className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-3 text-xs">
-                  <div className="font-bold text-slate-800">New Batch Inward</div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      required
-                      placeholder="Batch No (e.g. B-102)"
-                      value={newBatchData.batchNumber}
-                      onChange={(e) => setNewBatchData({ ...newBatchData, batchNumber: e.target.value })}
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                    />
-                    <input
-                      type="month"
-                      required
-                      value={newBatchData.expiryDate}
-                      onChange={(e) => setNewBatchData({ ...newBatchData, expiryDate: e.target.value })}
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                    />
-                    <input
-                      type="number"
-                      required
-                      placeholder="Quantity"
-                      value={newBatchData.quantity}
-                      onChange={(e) => setNewBatchData({ ...newBatchData, quantity: e.target.value })}
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Cost Price"
-                      value={newBatchData.costPrice}
-                      onChange={(e) => setNewBatchData({ ...newBatchData, costPrice: e.target.value })}
-                      className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono"
-                    />
-                  </div>
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsAddBatchOpen(false)}
-                      className="px-3 py-1 bg-slate-200 rounded-lg"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      className="px-3 py-1 bg-emerald-600 text-white font-bold rounded-lg"
-                    >
-                      Save Batch
-                    </button>
-                  </div>
-                </form>
-              )}
+      {/* 4. Import Modal (Excel / CSV) */}
+      {activeModal === 'import' && (
+        <MedicineImportModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          onImportSuccess={() => {
+            fetchMedicines();
+            fetchMetrics();
+            fetchCategories();
+          }}
+        />
+      )}
 
-              {/* Batches Table */}
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-slate-500 font-bold uppercase text-[10px]">
-                    <tr>
-                      <th className="p-2.5">Batch</th>
-                      <th className="p-2.5">Expiry</th>
-                      <th className="p-2.5 text-right">Cost</th>
-                      <th className="p-2.5 text-right">MRP</th>
-                      <th className="p-2.5 text-center">In Stock</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 font-mono">
-                    {medBatches.length === 0 ? (
-                      <tr>
-                        <td colSpan="5" className="p-4 text-center text-slate-400 font-sans">
-                          No batches found. Click "Add Batch" to register inward stock.
-                        </td>
-                      </tr>
-                    ) : (
-                      medBatches.map((b) => (
-                        <tr key={b.id} className="hover:bg-slate-50">
-                          <td className="p-2.5 font-bold text-slate-900">{b.batchNumber}</td>
-                          <td className="p-2.5 text-emerald-700">{b.expiryDate}</td>
-                          <td className="p-2.5 text-right">₹{Number(b.costPrice || 0).toFixed(2)}</td>
-                          <td className="p-2.5 text-right font-bold">₹{Number(b.mrp || 0).toFixed(2)}</td>
-                          <td className="p-2.5 text-center font-bold">{b.quantity}</td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* 5. Export Modal */}
+      {activeModal === 'export' && (
+        <MedicineExportModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          totalMedicinesCount={medicines.length}
+          selectedMedicines={selectedMedIds}
+          currentCategory={selectedCategory}
+          currentStockStatus={stockStatusTab}
+        />
+      )}
+
+      {/* 6. Categories Manager Modal */}
+      {activeModal === 'categories' && (
+        <MedicineCategoriesModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+          categories={categories}
+          onCategoriesChanged={() => {
+            fetchCategories();
+            fetchMedicines();
+          }}
+        />
+      )}
+
+      {/* 7. Reports Modal */}
+      {activeModal === 'reports' && (
+        <MedicineReportsModal
+          isOpen={true}
+          onClose={() => setActiveModal(null)}
+        />
       )}
     </div>
   );

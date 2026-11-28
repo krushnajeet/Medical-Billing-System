@@ -27,6 +27,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 const INDIAN_STATES = [
   'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
@@ -470,6 +471,22 @@ export default function DoctorFormModal({
     }
   };
 
+  // Keyboard navigation: Escape to close, Ctrl+S to save
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        handleSubmit(e);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, form]);
+
   // Submit Handler
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -570,18 +587,19 @@ export default function DoctorFormModal({
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
-      onClick={() => {
-        if (confirm('Close without saving? Any unsaved changes will be lost.')) {
-          onClose();
-        }
-      }}
-    >
+    <GlobalModalPortal>
       <div
-        className="relative w-full max-w-5xl bg-white rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-200"
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={() => {
+          if (confirm('Close without saving? Any unsaved changes will be lost.')) {
+            onClose();
+          }
+        }}
+      >
+      <div
+        className="relative w-full max-w-5xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden border border-slate-200"
         style={{
-          maxHeight: 'calc(100vh - 36px)',
           boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
         }}
         onClick={(e) => e.stopPropagation()}
@@ -670,8 +688,9 @@ export default function DoctorFormModal({
           </div>
         )}
 
-        {/* ── Scrollable Multi-Tab Form Content ── */}
-        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-6 bg-white space-y-6 text-xs text-slate-700">
+        {/* ── Form Container with Scrollable Body & Sticky Action Footer ── */}
+        <form onSubmit={handleSubmit} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 overflow-y-auto px-6 py-5 bg-white space-y-5 text-xs text-slate-700">
           {initialLoading ? (
             <div className="flex flex-col items-center justify-center py-24 gap-3">
               <div className="w-8 h-8 border-3 border-blue-600 border-t-transparent rounded-full animate-spin" />
@@ -1734,10 +1753,11 @@ export default function DoctorFormModal({
               )}
             </>
           )}
+          </div>
 
-          {/* ── Footer Action Bar ── */}
-          <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3 sticky bottom-0 bg-white">
-            <div className="text-[11px] text-slate-400 font-medium">
+          {/* ── Fixed Sticky Footer Action Bar (shrink-0) ── */}
+          <div className="shrink-0 bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="text-[11px] text-slate-500 font-medium">
               Fields marked with <span className="text-rose-500 font-bold">*</span> are mandatory
             </div>
 
@@ -1746,9 +1766,9 @@ export default function DoctorFormModal({
                 type="button"
                 onClick={onClose}
                 disabled={loading}
-                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs transition active:scale-95 disabled:opacity-50"
+                className="flex-1 sm:flex-none px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition active:scale-95 disabled:opacity-50 shadow-2xs"
               >
-                Cancel
+                Cancel (Esc)
               </button>
               <button
                 type="submit"
@@ -1756,12 +1776,13 @@ export default function DoctorFormModal({
                 className="flex-1 sm:flex-none px-7 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs shadow-md shadow-blue-600/25 transition flex items-center justify-center gap-2 active:scale-95 disabled:opacity-60"
               >
                 <CheckCircle2 className="w-4 h-4 text-blue-200" />
-                <span>{loading ? 'Saving Record...' : doctorId ? 'Update Doctor' : 'Save & Register Doctor'}</span>
+                <span>{loading ? 'Saving Record...' : doctorId ? 'Update Doctor' : 'Save & Register Doctor (Ctrl+S)'}</span>
               </button>
             </div>
           </div>
         </form>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

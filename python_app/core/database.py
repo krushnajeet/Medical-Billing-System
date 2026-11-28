@@ -10,8 +10,10 @@ from .models import (
     Medicine, MedicineBatch, Sale, Customer, Doctor, Supplier,
     Purchase, Settings, User, parse_money, to_minor_units,
     DoctorQualification, DoctorSpecialization, DoctorSchedule,
-    DoctorFee, DoctorDocument, DoctorAccount
+    DoctorFee, DoctorDocument, DoctorAccount,
+    ApplicationModule, Role, RolePermission, UserPermissionOverride, AuthorizationAuditLog
 )
+from .module_management import ModuleManagementEngine
 
 def get_iso_now() -> str:
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -66,10 +68,18 @@ class JSONDatabase:
             temp_file = self.db_file + '.tmp'
             with open(temp_file, 'w', encoding='utf-8') as f:
                 json.dump(self._data, f, indent=2)
-            if os.path.exists(self.db_file):
-                os.replace(temp_file, self.db_file)
-            else:
-                os.rename(temp_file, self.db_file)
+            import time
+            for attempt in range(5):
+                try:
+                    if os.path.exists(self.db_file):
+                        os.replace(temp_file, self.db_file)
+                    else:
+                        os.rename(temp_file, self.db_file)
+                    break
+                except PermissionError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.05)
 
     def _ensure_defaults(self):
         with self._lock:
@@ -110,11 +120,32 @@ class JSONDatabase:
                 tables['users'].append(u.to_dict())
 
             self.save()
+            ModuleManagementEngine.initialize_tables(self)
 
     def get_next_sequence(self, name: str) -> int:
         with self._lock:
             seqs = self._data['sequences']
             current = seqs.get(name, 0) + 1
+            if name == 'medicines':
+                for doc in self._data['tables'].get('medicines', []):
+                    m_id = doc.get('medicineId') or ''
+                    if m_id.startswith('MED'):
+                        try:
+                            num = int(m_id[3:])
+                            if num >= current:
+                                current = num + 1
+                        except ValueError:
+                            pass
+            if name in ('suppliers', 'supplier'):
+                for doc in self._data['tables'].get('suppliers', []):
+                    s_id = doc.get('supplierId') or ''
+                    if s_id.startswith('SUP'):
+                        try:
+                            num = int(s_id[3:])
+                            if num >= current:
+                                current = num + 1
+                        except ValueError:
+                            pass
             seqs[name] = current
             self.save()
             return current

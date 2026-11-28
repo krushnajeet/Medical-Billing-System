@@ -3,13 +3,15 @@ import os
 import json
 import shutil
 from datetime import datetime
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from typing import Dict, Any
+from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
 from backend.database_adapter import get_db
+from backend.module_security import require_module_access
 
 router = APIRouter(prefix="/api/backup", tags=["Database Backup & Restore"])
 
 @router.get("/export")
-def export_database():
+def export_database(current_user: Dict[str, Any] = Depends(require_module_access("backup", "manage_settings"))):
     db = get_db()
     db.load()
     return {
@@ -19,7 +21,7 @@ def export_database():
     }
 
 @router.post("/create")
-def create_local_backup():
+def create_local_backup(current_user: Dict[str, Any] = Depends(require_module_access("backup", "manage_settings"))):
     db = get_db()
     db.save()
     backup_dir = "backups"

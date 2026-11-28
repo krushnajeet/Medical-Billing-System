@@ -8,11 +8,12 @@ import os
 import re
 import json
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Response
+from fastapi import APIRouter, HTTPException, Query, UploadFile, File, Response, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, doctor_to_dict
+from backend.module_security import require_module_access
 from python_app.core.models import Doctor
 from python_app.core.doctor_import_export import (
     import_sample_doctors,
@@ -255,7 +256,8 @@ def get_doctor_revenue_report():
 def list_doctors(
     search: str = Query("", description="Search by name, specialization, ID, or phone"),
     department: str = Query("", description="Filter by clinical department"),
-    status: str = Query("", description="Filter by availability status")
+    status: str = Query("", description="Filter by availability status"),
+    current_user: Dict[str, Any] = Depends(require_module_access("doctors", "view"))
 ):
     """Retrieves all registered doctors with optional search and department filters."""
     db = get_db()
@@ -279,7 +281,7 @@ def get_doctor_details(id: str):
     }
 
 @router.post("")
-def create_doctor(req: DoctorFullRequest):
+def create_doctor(req: DoctorFullRequest, current_user: Dict[str, Any] = Depends(require_module_access("doctors", "add"))):
     """Registers a new doctor and saves related records into normalized database tables."""
     db = get_db()
 
@@ -327,7 +329,7 @@ def create_doctor(req: DoctorFullRequest):
         raise HTTPException(status_code=500, detail=f"Failed to register doctor: {str(e)}")
 
 @router.put("/{id}")
-def update_doctor(id: str, req: DoctorFullRequest):
+def update_doctor(id: str, req: DoctorFullRequest, current_user: Dict[str, Any] = Depends(require_module_access("doctors", "edit"))):
     """Updates an existing doctor profile and synchronizes normalized relational tables."""
     db = get_db()
     existing = db.get_doctor(id)
@@ -376,7 +378,7 @@ def update_doctor(id: str, req: DoctorFullRequest):
         raise HTTPException(status_code=500, detail=f"Failed to update doctor: {str(e)}")
 
 @router.delete("/{id}")
-def delete_doctor(id: str):
+def delete_doctor(id: str, current_user: Dict[str, Any] = Depends(require_module_access("doctors", "delete"))):
     """Deletes doctor record and cascades deletions to all normalized child tables."""
     db = get_db()
     deleted = db.delete_doctor(id)

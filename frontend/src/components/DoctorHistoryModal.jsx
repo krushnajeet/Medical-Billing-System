@@ -14,6 +14,7 @@ import {
   Clock
 } from 'lucide-react';
 import { api } from '../api';
+import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DoctorHistoryModal({ isOpen, onClose }) {
   if (!isOpen) return null;
@@ -39,6 +40,19 @@ export default function DoctorHistoryModal({ isOpen, onClose }) {
     fetchHistory();
   }, [isOpen]);
 
+  // Keyboard navigation: Escape to close
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const getFormatIcon = (format, type) => {
     const isExport = type.includes('EXPORT');
     if (format === 'CSV') {
@@ -51,19 +65,21 @@ export default function DoctorHistoryModal({ isOpen, onClose }) {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm select-none animate-fade-in"
-      onClick={onClose}
-    >
+    <GlobalModalPortal>
       <div
-        className="relative w-full max-w-4xl bg-white rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden border border-slate-200"
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
+      <div
+        className="relative w-full max-w-4xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[88vh] overflow-hidden border border-slate-200"
         style={{
           boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
         }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-700 px-6 py-4 flex items-center justify-between text-white">
+        <div className="shrink-0 bg-gradient-to-r from-blue-700 via-indigo-700 to-sky-700 px-5 sm:px-6 py-4 flex items-center justify-between text-white">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-md flex items-center justify-center font-bold">
               <History className="w-5 h-5 text-white" />
@@ -96,7 +112,7 @@ export default function DoctorHistoryModal({ isOpen, onClose }) {
         </div>
 
         {/* Content Table */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4">
           {loading ? (
             <div className="py-20 flex flex-col items-center justify-center gap-2.5 text-slate-400">
               <RefreshCw className="w-6 h-6 animate-spin text-blue-600" />
@@ -198,19 +214,20 @@ export default function DoctorHistoryModal({ isOpen, onClose }) {
         </div>
 
         {/* Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <div className="shrink-0 p-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
           <span className="text-xs text-slate-500">
             Total Logged Events: <b>{history.length}</b>
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition"
+            className="px-4 py-1.5 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-xl border border-slate-200 transition active:scale-95 shadow-2xs"
           >
-            Close
+            Close (Esc)
           </button>
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   ShieldCheck,
   UserCheck,
@@ -12,6 +13,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from '../components/GlobalModalPortal';
 
 export default function UsersPage() {
   const [users, setUsers] = useState([]);
@@ -45,6 +47,22 @@ export default function UsersPage() {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  // Centralized Shortcuts Registration for Users
+  useContextShortcuts(
+    'users',
+    {
+      'users.add_new': () => {
+        posSound.playClick();
+        handleOpenAdd();
+      },
+      'users.refresh': () => {
+        posSound.playClick();
+        fetchUsers();
+      }
+    },
+    []
+  );
 
   const handleOpenAdd = () => {
     setEditingUser(null);
@@ -221,88 +239,100 @@ export default function UsersPage() {
 
       {/* Add / Edit Staff Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-              <h3 className="font-extrabold text-sm text-slate-900">
-                {editingUser ? 'Edit Staff Credentials' : 'Add Staff Terminal Account'}
-              </h3>
-              <button onClick={() => setIsModalOpen(false)}>
-                <X className="w-4 h-4 text-slate-400" />
-              </button>
+        <GlobalModalPortal>
+          <div
+            className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+            style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+            onClick={() => setIsModalOpen(false)}
+          >
+            <div
+              className="relative w-full max-w-sm bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 p-6 space-y-4 max-h-[88vh] overflow-y-auto"
+              style={{
+                boxShadow: '0 25px 70px -10px rgba(0,0,0,0.3), 0 0 0 1px rgba(0,0,0,0.06)'
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <h3 className="font-extrabold text-sm text-slate-900">
+                  {editingUser ? 'Edit Staff Credentials' : 'Add Staff Terminal Account'}
+                </h3>
+                <button type="button" onClick={() => setIsModalOpen(false)}>
+                  <X className="w-4 h-4 text-slate-400" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Full Name *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.fullName}
+                    onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
+                    placeholder="e.g. Rahul Sharma"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Username *</label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.username}
+                    onChange={(e) => setFormData({ ...formData, username: e.target.value })}
+                    placeholder="e.g. rahul"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {editingUser ? 'New Password (Leave blank to keep current)' : 'Password *'}
+                  </label>
+                  <input
+                    type="password"
+                    required={!editingUser}
+                    value={formData.password}
+                    onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                    placeholder="••••••••"
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Role Permission</label>
+                  <select
+                    value={formData.role}
+                    onChange={(e) => setFormData({ ...formData, role: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold"
+                  >
+                    <option value="pharmacist">Pharmacist (Full POS & Stock Dispensing)</option>
+                    <option value="cashier">Cashier (POS Checkout Only)</option>
+                    <option value="inventory">Inventory Manager (Stock Inward & Adjust)</option>
+                    <option value="admin">Administrator (Complete Governance)</option>
+                  </select>
+                </div>
+
+                <div className="pt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="px-4 py-2 bg-slate-100 rounded-xl font-bold"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs"
+                  >
+                    Save Account
+                  </button>
+                </div>
+              </form>
             </div>
-
-            <form onSubmit={handleSubmit} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.fullName}
-                  onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
-                  placeholder="e.g. Rahul Sharma"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Username *</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.username}
-                  onChange={(e) => setFormData({ ...formData, username: e.target.value })}
-                  placeholder="e.g. rahul"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  {editingUser ? 'New Password (Leave blank to keep current)' : 'Password *'}
-                </label>
-                <input
-                  type="password"
-                  required={!editingUser}
-                  value={formData.password}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  placeholder="••••••••"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">Role Permission</label>
-                <select
-                  value={formData.role}
-                  onChange={(e) => setFormData({ ...formData, role: e.target.value })}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold"
-                >
-                  <option value="pharmacist">Pharmacist (Full POS & Stock Dispensing)</option>
-                  <option value="cashier">Cashier (POS Checkout Only)</option>
-                  <option value="inventory">Inventory Manager (Stock Inward & Adjust)</option>
-                  <option value="admin">Administrator (Complete Governance)</option>
-                </select>
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 bg-slate-100 rounded-xl font-bold"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-xs"
-                >
-                  Save Account
-                </button>
-              </div>
-            </form>
           </div>
-        </div>
+        </GlobalModalPortal>
       )}
     </div>
   );

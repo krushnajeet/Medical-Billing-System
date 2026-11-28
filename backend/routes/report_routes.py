@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Depends
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, sale_to_dict
+from backend.module_security import require_module_access
 from python_app.core.services import InventoryService
 
 router = APIRouter(prefix="/api/reports", tags=["Reports & Analytics"])
 
 @router.get("/dashboard")
-def get_dashboard_summary():
+def get_dashboard_summary(current_user: Dict[str, Any] = Depends(require_module_access("dashboard", "view"))):
     db = get_db()
     today_str = datetime.now().strftime("%Y-%m-%d")
 
@@ -84,7 +85,7 @@ def get_dashboard_summary():
     }
 
 @router.get("/taxes")
-def get_gst_tax_report():
+def get_gst_tax_report(current_user: Dict[str, Any] = Depends(require_module_access("reports", "view"))):
     db = get_db()
     sales = db.get_sales()
 
@@ -130,7 +131,7 @@ def get_gst_tax_report():
     }
 
 @router.get("/top-selling")
-def get_top_selling_medicines(limit: int = 10):
+def get_top_selling_medicines(limit: int = 10, current_user: Dict[str, Any] = Depends(require_module_access("reports", "view"))):
     db = get_db()
     lim_val = int(limit.default if hasattr(limit, "default") else limit) if limit else 10
     sales = db.get_sales()

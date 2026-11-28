@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { Pill, X, Search, ShieldCheck, Boxes, Tag, AlertTriangle } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 export default function ProductInfoModal({ isOpen, onClose, initialMedicine }) {
   const [medicines, setMedicines] = useState([]);
@@ -69,7 +70,12 @@ export default function ProductInfoModal({ isOpen, onClose, initialMedicine }) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-fade-in select-none">
+    <GlobalModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
       <div className="w-full max-w-3xl bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[85vh] animate-scale-in">
         {/* Header */}
         <div className="p-5 bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 text-white flex items-center justify-between border-b border-slate-800">
@@ -264,5 +270,6 @@ export default function ProductInfoModal({ isOpen, onClose, initialMedicine }) {
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

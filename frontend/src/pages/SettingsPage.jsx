@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
+import { useContextShortcuts } from '../context/ShortcutContext';
 import {
   Settings,
   Building2,
@@ -11,11 +12,16 @@ import {
   CheckCircle2,
   QrCode,
   Save,
-  Server
+  Server,
+  Palette,
+  Shield
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import AppearanceSettingsPage from './AppearanceSettingsPage';
+import ModuleManagementPage from './ModuleManagementPage';
 
 export default function SettingsPage() {
+  const [subTab, setSubTab] = useState('general');
   const [settings, setSettings] = useState({
     storeName: 'Aarogyam Pharmacy & Clinic',
     tagline: 'Retail Pharmacy & Healthcare Solutions',
@@ -52,7 +58,7 @@ export default function SettingsPage() {
   }, []);
 
   const handleSave = async (e) => {
-    e.preventDefault();
+    if (e && e.preventDefault) e.preventDefault();
     try {
       await api.updateSettings(settings);
       posSound.playSuccess();
@@ -94,10 +100,28 @@ export default function SettingsPage() {
     }
   };
 
+  // Centralized Shortcuts Registration for Settings
+  useContextShortcuts(
+    'settings',
+    {
+      'settings.save': (e) => {
+        handleSave(e);
+      },
+      'settings.backup': () => {
+        handleCreateServerBackup();
+      },
+      'settings.refresh': () => {
+        posSound.playClick();
+        load();
+      }
+    },
+    [settings]
+  );
+
   return (
-    <div className="p-6 lg:p-8 space-y-6 max-w-5xl mx-auto select-none animate-fade-in">
+    <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto select-none animate-fade-in">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
             <span>Pharmacy Settings & Governance</span>
@@ -106,11 +130,11 @@ export default function SettingsPage() {
             </span>
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Store identity, drug license registration, thermal hardware & database backups
+            Store identity, drug license registration, appearance themes & database backups
           </p>
         </div>
 
-        {savedSuccess && (
+        {savedSuccess && subTab === 'general' && (
           <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
             <span>Settings Saved!</span>
@@ -118,7 +142,64 @@ export default function SettingsPage() {
         )}
       </div>
 
-      <form onSubmit={handleSave} className="space-y-6">
+      {/* Settings Sub-Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
+        <button
+          type="button"
+          onClick={() => {
+            posSound.playClick();
+            setSubTab('general');
+          }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+            subTab === 'general'
+              ? 'bg-slate-900 text-white shadow-md'
+              : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Building2 className="w-4 h-4" />
+          <span>Store Profile & Hardware</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            posSound.playClick();
+            setSubTab('appearance');
+          }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+            subTab === 'appearance'
+              ? 'bg-emerald-600 text-white shadow-md'
+              : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Palette className="w-4 h-4" />
+          <span>Appearance & Customization</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            posSound.playClick();
+            setSubTab('modules');
+          }}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
+            subTab === 'modules'
+              ? 'bg-indigo-600 text-white shadow-md'
+              : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200'
+          }`}
+        >
+          <Shield className="w-4 h-4" />
+          <span>Modules & Access Control</span>
+        </button>
+      </div>
+
+      {subTab === 'appearance' ? (
+        <AppearanceSettingsPage />
+      ) : subTab === 'modules' ? (
+        <ModuleManagementPage />
+      ) : (
+        <div className="space-y-6 max-w-5xl">
+          <form onSubmit={handleSave} className="space-y-6">
         {/* Pharmacy Profile */}
         <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-soft space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
@@ -287,6 +368,8 @@ export default function SettingsPage() {
           </button>
         </div>
       </div>
+      </div>
+      )}
     </div>
   );
 }

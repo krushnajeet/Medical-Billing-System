@@ -1,0 +1,498 @@
+# -*- coding: utf-8 -*-
+"""
+Module Management & Access Control REST API Routes for Aarogyam Medical Billing.
+Provides administrative controls for module activation, role permissions,
+individual user overrides, and security audit log inspection.
+"""
+from typing import Optional, List, Dict, Any
+from fastapi import APIRouter, HTTPException, Depends, Query, status
+from pydantic import BaseModel
+
+from backend.database_adapter import get_db, user_to_dict
+from backend.module_security import (
+    require_authenticated_user,
+    require_admin,
+    require_module_access,
+    get_user_role
+)
+from python_app.core.module_management import (
+    ModuleManagementEngine,
+    ALL_ACTIONS,
+    DEFAULT_MODULES,
+    DEFAULT_ROLES
+)
+from python_app.core.models import Role
+
+router = APIRouter(prefix="/api/modules", tags=["Module Management"])
+
+class ModuleStatusUpdateRequest(BaseModel):
+    isEnabled: bool
+    reason: Optional[str] = ""
+    force: Optional[bool] = False
+
+class RoleCreateRequest(BaseModel):
+    id: str
+    name: str
+    description: Optional[str] = ""
+
+class RolePermissionUpdateRequest(BaseModel):
+    actions: List[str]
+
+class UserOverrideRequest(BaseModel):
+    moduleId: str
+    action: str
+    effect: str  # 'ALLOW' or 'DENY'
+    reason: Optional[str] = ""
+
+
+# ============================================================================
+# 1. Effective Permissions for Currently Authenticated User
+# ============================================================================
+
+@router.get("/effective-permissions")
+def get_my_effective_permissions(
+    current_user: Dict[str, Any] = Depends(require_authenticated_user)
+):
+    """
+    Returns complete effective module permissions for the calling user session.
+    Used by the frontend to render navigation, show/hide menus, and enable buttons.
+    """
+    db = get_db()
+    user_id = current_user.get("userId", "")
+    role = current_user.get("role", "")
+    is_active = current_user.get("isActive", False)
+
+    effective = ModuleManagementEngine.get_user_effective_permissions(
+        db=db,
+        user_id=user_id,
+        user_role=role,
+        is_active=is_active
+    )
+
+    return {
+        "success": True,
+        "user": current_user,
+        "effectivePermissions": effective
+    }
+
+
+# ============================================================================
+# 2. Module Listing & Summary (Admin only)
+# ============================================================================
+
+@router.get("")
+def list_all_modules(
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Lists all registered application modules with status, dependencies, and role access."""
+    db = get_db()
+    modules = ModuleManagementEngine.get_all_modules(db)
+    roles = ModuleManagementEngine.get_all_roles(db)
+
+    results = []
+    for m in modules:
+        m_dict = m.to_dict()
+        # Find which roles have 'view' permission on this module
+        permitted_roles = []
+        for r in roles:
+            r_perms = ModuleManagementEngine.get_role_permissions(db, r.id)
+            acts = r_perms.get(m.id, [])
+            if "view" in acts or "all" in acts or r.id in ["SUPER_ADMIN", "ADMIN"]:
+                permitted_roles.append(r.name)
+
+        m_dict["assignedRoles"] = permitted_roles
+        m_dict["activeDependentsCount"] = len(ModuleManagementEngine.get_active_dependents(db, m.id))
+        results.append(m_dict)
+
+    return {
+        "success": True,
+        "count": len(results),
+        "modules": results
+    }
+
+
+@router.get("/summary")
+def get_module_summary(
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Returns high-level summary telemetry cards for the Module Management Dashboard."""
+    db = get_db()
+    modules = ModuleManagementEngine.get_all_modules(db)
+
+    total = len(modules)
+    enabled = sum(1 for m in modules if m.isEnabled)
+    disabled = total - enabled
+
+    # A module is "restricted" if it is enabled but not accessible to normal roles like CASHIER / PHARMACIST
+    restricted = 0
+    for m in modules:
+        if m.isEnabled and m.id in ["settings", "users", "backup", "audit_logs", "appearance"]:
+            restricted += 1
+
+    return {
+        "success": True,
+        "summary": {
+            "totalModules": total,
+            "enabledModules": enabled,
+            "disabledModules": disabled,
+            "restrictedModules": restricted
+        }
+    }
+
+
+@router.get("/{module_id}")
+def get_module_detail(
+    module_id: str,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Retrieves full configuration, status history, and dependents for a single module."""
+    db = get_db()
+    m = ModuleManagementEngine.get_module(db, module_id)
+    if not m:
+        raise HTTPException(status_code=404, detail=f"Module '{module_id}' not found.")
+
+    dependents = ModuleManagementEngine.get_active_dependents(db, module_id)
+    history = [
+        d for d in db._data.get('tables', {}).get('module_status_history', [])
+        if d.get('moduleId') == module_id
+    ]
+
+    return {
+        "success": True,
+        "module": m.to_dict(),
+        "activeDependents": [dep.to_dict() for dep in dependents],
+        "statusHistory": list(reversed(history))
+    }
+
+
+# ============================================================================
+# 3. Module Activation & Deactivation (ON / OFF Controls)
+# ============================================================================
+
+@router.put("/{module_id}/status")
+def update_module_status(
+    module_id: str,
+    req: ModuleStatusUpdateRequest,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """
+    Activates or deactivates a module.
+    Enforces dependency checks: if disabling impacts other active modules, requires force=True.
+    UNDERLYING DATA IS NEVER DELETED.
+    """
+    db = get_db()
+    username = current_user.get("username", "ADMIN")
+
+    if req.isEnabled:
+        success, message = ModuleManagementEngine.enable_module(
+            db=db,
+            module_id=module_id,
+            changed_by=username,
+            reason=req.reason
+        )
+        if not success:
+            raise HTTPException(status_code=400, detail=message)
+        return {"success": True, "message": message, "isEnabled": True}
+    else:
+        success, message, dependents = ModuleManagementEngine.disable_module(
+            db=db,
+            module_id=module_id,
+            changed_by=username,
+            reason=req.reason,
+            force=req.force
+        )
+        if not success:
+            # Return warning with dependents info so the UI can prompt confirmation
+            return {
+                "success": False,
+                "requiresConfirmation": True,
+                "message": message,
+                "dependents": dependents
+            }
+        return {
+            "success": True,
+            "requiresConfirmation": False,
+            "message": message,
+            "isEnabled": False,
+            "affectedDependents": dependents
+        }
+
+
+@router.get("/{module_id}/dependents")
+def get_module_dependents_list(
+    module_id: str,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Returns the list of enabled modules that depend on the specified module."""
+    db = get_db()
+    deps = ModuleManagementEngine.get_active_dependents(db, module_id)
+    return {
+        "success": True,
+        "moduleId": module_id,
+        "activeDependents": [d.to_dict() for d in deps]
+    }
+
+
+# ============================================================================
+# 4. Role & Permission Management
+# ============================================================================
+
+@router.get("/roles/list")
+def list_roles(
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Returns all available user roles in the system."""
+    db = get_db()
+    roles = ModuleManagementEngine.get_all_roles(db)
+    return {
+        "success": True,
+        "roles": [r.to_dict() for r in roles]
+    }
+
+
+@router.post("/roles")
+def create_custom_role(
+    req: RoleCreateRequest,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Creates a new custom user role."""
+    db = get_db()
+    role_id_clean = req.id.upper().strip().replace(" ", "_")
+    if not role_id_clean:
+        raise HTTPException(status_code=400, detail="Role ID is required.")
+
+    roles = ModuleManagementEngine.get_all_roles(db)
+    if any(r.id.upper() == role_id_clean for r in roles):
+        raise HTTPException(status_code=400, detail=f"Role with ID '{role_id_clean}' already exists.")
+
+    new_role = Role(
+        id=role_id_clean,
+        name=req.name.strip(),
+        description=req.description.strip(),
+        isBuiltIn=False
+    )
+    with db._lock:
+        db._data['tables']['roles'].append(new_role.to_dict())
+        ModuleManagementEngine.log_audit(
+            db=db,
+            user_id=current_user.get("userId", ""),
+            username=current_user.get("username", ""),
+            action="ROLE_CREATED",
+            module_id="SYSTEM",
+            new_value=f"{role_id_clean}: {req.name}",
+            result="SUCCESS",
+            reason="Custom role created"
+        )
+        db.save()
+
+    return {
+        "success": True,
+        "message": f"Role '{new_role.name}' created successfully.",
+        "role": new_role.to_dict()
+    }
+
+
+@router.get("/roles/matrix")
+def get_role_permission_matrix(
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Returns the complete Role-Permission matrix across all modules and actions."""
+    db = get_db()
+    modules = ModuleManagementEngine.get_all_modules(db)
+    roles = ModuleManagementEngine.get_all_roles(db)
+
+    matrix = {}
+    for r in roles:
+        matrix[r.id] = {
+            "role": r.to_dict(),
+            "permissions": ModuleManagementEngine.get_role_permissions(db, r.id)
+        }
+
+    return {
+        "success": True,
+        "allActions": ALL_ACTIONS,
+        "modules": [m.to_dict() for m in modules],
+        "roles": [r.to_dict() for r in roles],
+        "matrix": matrix
+    }
+
+
+@router.put("/roles/{role_id}/permissions/{module_id}")
+def update_role_module_permissions(
+    role_id: str,
+    module_id: str,
+    req: RolePermissionUpdateRequest,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """
+    Updates the allowed actions for a specific role and module.
+    Prevents administrators from accidentally revoking super admin access.
+    """
+    db = get_db()
+    role_id_clean = role_id.upper().strip()
+
+    if role_id_clean == "SUPER_ADMIN":
+        raise HTTPException(
+            status_code=400,
+            detail="Super Administrator permissions are immutable to prevent lockout."
+        )
+
+    ModuleManagementEngine.save_role_permission(
+        db=db,
+        role_id=role_id_clean,
+        module_id=module_id,
+        actions=req.actions,
+        changed_by=current_user.get("username", "ADMIN")
+    )
+
+    return {
+        "success": True,
+        "message": f"Permissions updated for role '{role_id_clean}' on module '{module_id}'.",
+        "actions": req.actions
+    }
+
+
+@router.post("/roles/{role_id}/reset")
+def reset_role_permissions_to_default(
+    role_id: str,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Restores factory default module actions for a role."""
+    db = get_db()
+    role_id_clean = role_id.upper().strip()
+
+    ModuleManagementEngine.reset_role_permissions(
+        db=db,
+        role_id=role_id_clean,
+        changed_by=current_user.get("username", "ADMIN")
+    )
+
+    return {
+        "success": True,
+        "message": f"Factory default permissions restored for role '{role_id_clean}'."
+    }
+
+
+# ============================================================================
+# 5. Individual User Permission Overrides
+# ============================================================================
+
+@router.get("/users/{user_id}/permissions")
+def get_user_permissions_breakdown(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Returns effective permissions, assigned role, and individual overrides for a specific user."""
+    db = get_db()
+    users = db.get_users()
+    target_user = None
+    for u in users:
+        if u.id == user_id or u.username.lower() == user_id.lower():
+            target_user = u
+            break
+
+    if not target_user:
+        raise HTTPException(status_code=404, detail=f"User '{user_id}' not found.")
+
+    overrides = ModuleManagementEngine.get_user_overrides(db, target_user.id)
+    effective = ModuleManagementEngine.get_user_effective_permissions(
+        db=db,
+        user_id=target_user.id,
+        user_role=target_user.role,
+        is_active=target_user.isActive
+    )
+
+    return {
+        "success": True,
+        "user": user_to_dict(target_user),
+        "overrides": [ovr.to_dict() for ovr in overrides],
+        "effectivePermissions": effective
+    }
+
+
+@router.put("/users/{user_id}/overrides")
+def set_user_override(
+    user_id: str,
+    req: UserOverrideRequest,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Sets an explicit individual user override (ALLOW or DENY)."""
+    db = get_db()
+    users = db.get_users()
+    target_user = None
+    for u in users:
+        if u.id == user_id or u.username.lower() == user_id.lower():
+            target_user = u
+            break
+
+    if not target_user:
+        raise HTTPException(status_code=404, detail=f"User '{user_id}' not found.")
+
+    try:
+        ovr = ModuleManagementEngine.set_user_override(
+            db=db,
+            user_id=target_user.id,
+            module_id=req.moduleId,
+            action=req.action,
+            effect=req.effect,
+            reason=req.reason,
+            granted_by=current_user.get("username", "ADMIN")
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    return {
+        "success": True,
+        "message": f"Individual override set for '{target_user.username}' on '{req.moduleId}': {req.effect}.",
+        "override": ovr.to_dict()
+    }
+
+
+@router.delete("/users/{user_id}/overrides/{override_id}")
+def remove_user_override(
+    user_id: str,
+    override_id: str,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Deletes an individual permission override."""
+    db = get_db()
+    success = ModuleManagementEngine.delete_user_override(
+        db=db,
+        override_id=override_id,
+        changed_by=current_user.get("username", "ADMIN")
+    )
+    if not success:
+        raise HTTPException(status_code=404, detail="Override not found.")
+
+    return {
+        "success": True,
+        "message": "User override removed successfully."
+    }
+
+
+# ============================================================================
+# 6. Authorization Audit Logs
+# ============================================================================
+
+@router.get("/audit-logs/list")
+def get_authorization_audit_logs(
+    limit: int = Query(100, ge=1, le=1000),
+    userId: Optional[str] = None,
+    moduleId: Optional[str] = None,
+    action: Optional[str] = None,
+    current_user: Dict[str, Any] = Depends(require_admin)
+):
+    """Queries authorization and security audit logs with pagination and filters."""
+    db = get_db()
+    logs = ModuleManagementEngine.get_audit_logs(
+        db=db,
+        limit=limit,
+        user_id=userId,
+        module_id=moduleId,
+        action=action
+    )
+    return {
+        "success": True,
+        "count": len(logs),
+        "auditLogs": logs
+    }

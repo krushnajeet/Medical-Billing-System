@@ -12,6 +12,7 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DoctorImportPreviewModal({
   isOpen,
@@ -27,6 +28,19 @@ export default function DoctorImportPreviewModal({
   const [errorMsg, setErrorMsg] = useState('');
 
   const selectedCount = rows.filter((r) => r.selected).length;
+
+  // Keyboard navigation: Escape to close
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const handleToggleRow = (idx) => {
     setRows((prev) => {
@@ -113,10 +127,12 @@ export default function DoctorImportPreviewModal({
   const isCsv = previewData.format === 'CSV';
 
   return (
-    <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none animate-fade-in"
-      onClick={onClose}
-    >
+    <GlobalModalPortal>
+      <div
+        className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-slate-900/60 backdrop-blur-sm select-none"
+        style={{ margin: 0, top: 0, left: 0, right: 0, bottom: 0, width: '100vw', height: '100vh' }}
+        onClick={onClose}
+      >
       <div
         className="relative w-full max-w-6xl bg-white rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden border border-slate-200"
         style={{
@@ -381,5 +397,6 @@ export default function DoctorImportPreviewModal({
         </div>
       </div>
     </div>
+    </GlobalModalPortal>
   );
 }

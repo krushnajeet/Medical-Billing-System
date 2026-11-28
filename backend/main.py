@@ -40,6 +40,9 @@ from backend.routes.user_routes import router as user_router
 from backend.routes.ai_routes import router as ai_router
 from backend.routes.backup_routes import router as backup_router
 from backend.routes.sync_routes import router as sync_router
+from backend.routes.sales_return_routes import router as sales_return_router
+from backend.routes.purchase_return_routes import router as purchase_return_router
+from backend.routes.module_routes import router as module_router
 from backend.database_adapter import get_db
 
 app = FastAPI(
@@ -88,6 +91,9 @@ app.include_router(user_router)
 app.include_router(ai_router)
 app.include_router(backup_router)
 app.include_router(sync_router)
+app.include_router(sales_return_router)
+app.include_router(purchase_return_router)
+app.include_router(module_router)
 
 @app.get("/api/health", tags=["Health"])
 def health_check():
@@ -136,6 +142,13 @@ if os.path.exists(WEB_DIR):
         # Fallback to index.html for client-side routing
         index_file = os.path.join(WEB_DIR, "index.html")
         if os.path.isfile(index_file):
-            return FileResponse(index_file)
+            return FileResponse(
+                index_file,
+                headers={
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0",
+                },
+            )
 
         return JSONResponse(status_code=404, content={"message": "Frontend not found"})
