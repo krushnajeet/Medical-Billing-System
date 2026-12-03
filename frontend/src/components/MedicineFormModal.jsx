@@ -21,6 +21,7 @@ import {
   Check
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 const MEDICINE_TYPES = [
@@ -330,7 +331,9 @@ export default function MedicineFormModal({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-base sm:text-lg tracking-tight leading-tight">
-                  {medicineId ? 'Edit Medicine Profile' : 'Add New Medicine'}
+                  {medicineId
+                    ? getWindowTitle(WINDOW_IDS.EDIT_MEDICINE, 'Edit Medicine')
+                    : getWindowTitle(WINDOW_IDS.ADD_MEDICINE, 'Add Medicine')}
                 </h3>
                 <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold border border-white/30 text-white tracking-wider">
                   {form.medicineId || 'AUTO-ID'}

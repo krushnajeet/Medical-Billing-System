@@ -15,28 +15,22 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { REPORTS, WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function BillingReportsView() {
-  const [category, setCategory] = useState('daily');
+  const { canViewReport, hasPermission } = useModules();
+  const canExport = hasPermission('billing', 'export') || hasPermission('reports', 'export');
+
+  const categories = REPORTS
+    .filter((r) => r.inBillingReports && r.enabled !== false && canViewReport(r))
+    .map((r) => ({ id: r.billingCategory, label: r.name, report: r }));
+
+  const [category, setCategory] = useState(() => categories[0]?.id || 'daily');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
   const [reportData, setReportData] = useState(null);
   const [loading, setLoading] = useState(false);
-
-  const categories = [
-    { id: 'daily', label: '1. Daily Sales' },
-    { id: 'weekly', label: '2. Weekly Sales' },
-    { id: 'monthly', label: '3. Monthly Sales' },
-    { id: 'date_wise', label: '4. Date-wise Trend' },
-    { id: 'patient_wise', label: '5. Patient-wise Sales' },
-    { id: 'walk_in', label: '6. Walk-in / Counter Sales' },
-    { id: 'medicine_wise', label: '7. Medicine-wise Sales' },
-    { id: 'payment_mode', label: '8. Payment Mode Share' },
-    { id: 'outstanding', label: '9. Outstanding / Credit' },
-    { id: 'cancelled', label: '10. Cancelled Bills' },
-    { id: 'returns', label: '11. Returns & Refunds' },
-    { id: 'net_sales', label: '12. Net Sales & Profit' }
-  ];
 
   const fetchReport = async () => {
     setLoading(true);
@@ -60,14 +54,38 @@ export default function BillingReportsView() {
     fetchReport();
   }, [category]);
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
+    if (!canExport) {
+      posSound.playWarning();
+      alert('Access denied: Export permission required.');
+      return;
+    }
     posSound.playClick();
-    window.open(api.getBillingCsvExportUrl({ category, from_date: fromDate, to_date: toDate }), '_blank');
+    try {
+      await api.downloadFile(
+        api.getBillingCsvExportUrl({ category, from_date: fromDate, to_date: toDate }),
+        `billing_${category}_report.csv`
+      );
+    } catch (err) {
+      alert('CSV export failed: ' + err.message);
+    }
   };
 
-  const handleExportXlsx = () => {
+  const handleExportXlsx = async () => {
+    if (!canExport) {
+      posSound.playWarning();
+      alert('Access denied: Export permission required.');
+      return;
+    }
     posSound.playClick();
-    window.open(api.getBillingXlsxExportUrl({ category, from_date: fromDate, to_date: toDate }), '_blank');
+    try {
+      await api.downloadFile(
+        api.getBillingXlsxExportUrl({ category, from_date: fromDate, to_date: toDate }),
+        `billing_${category}_report.xlsx`
+      );
+    } catch (err) {
+      alert('Excel export failed: ' + err.message);
+    }
   };
 
   const summary = reportData?.summary || {};
@@ -80,7 +98,7 @@ export default function BillingReportsView() {
         <div>
           <h3 className="font-extrabold text-slate-900 text-base flex items-center gap-2">
             <TrendingUp className="w-5 h-5 text-teal-700" />
-            <span>Billing Reports & Invoicing Analytics</span>
+            <span>{getWindowTitle(WINDOW_IDS.BILLING_REPORTS, 'Billing Reports & Invoicing Analytics')}</span>
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             Real-time audit-verified sales, tax, payment, and inventory dispensing summaries.
@@ -88,22 +106,26 @@ export default function BillingReportsView() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-          >
-            <FileText className="w-3.5 h-3.5 text-teal-700" />
-            <span>Export CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportXlsx}
-            className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-            <span>Export Excel</span>
-          </button>
+          {canExport && (
+            <>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+              >
+                <FileText className="w-3.5 h-3.5 text-teal-700" />
+                <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportXlsx}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Export Excel</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={fetchReport}

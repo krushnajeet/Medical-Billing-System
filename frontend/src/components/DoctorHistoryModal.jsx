@@ -14,6 +14,7 @@ import {
   Clock
 } from 'lucide-react';
 import { api } from '../api';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DoctorHistoryModal({ isOpen, onClose }) {
@@ -85,7 +86,9 @@ export default function DoctorHistoryModal({ isOpen, onClose }) {
               <History className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h3 className="font-black text-base leading-tight">Import &amp; Export Audit Log</h3>
+              <h3 className="font-black text-base leading-tight">
+                {getWindowTitle(WINDOW_IDS.DOCTOR_HISTORY, 'Doctor Import & Export History')}
+              </h3>
               <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                 Full chronological history of batch doctor registrations and exports
               </p>

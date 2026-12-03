@@ -451,12 +451,13 @@ export function ThemeProvider({ children }) {
     const body = document.body;
     const colors = currentTheme.colors || PRESET_THEMES.light.colors;
 
-    // Apply data-attributes
+    // Apply data-attributes and dark class
     const mode = currentTheme.activeThemeId === 'dark' || currentTheme.activeThemeId === 'high_contrast' ? 'dark' : 'light';
     root.setAttribute('data-theme', currentTheme.activeThemeId);
     root.setAttribute('data-mode', mode);
     root.setAttribute('data-high-contrast', currentTheme.highContrast ? 'true' : 'false');
     root.setAttribute('data-reduced-motion', currentTheme.reducedMotion ? 'true' : 'false');
+    root.classList.toggle('dark', mode === 'dark');
 
     // Font size scaling (if largerText enabled, add 2px)
     const baseFontSize = currentTheme.globalFontSize + (currentTheme.largerText ? 2 : 0);

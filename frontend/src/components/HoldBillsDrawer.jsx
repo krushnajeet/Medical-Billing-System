@@ -2,6 +2,7 @@ import React from 'react';
 import { useBilling } from '../context/BillingContext';
 import { PauseCircle, Play, Trash2, X, Clock, User, ShoppingBag } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function HoldBillsDrawer({ isOpen, onClose }) {
@@ -42,7 +43,9 @@ export default function HoldBillsDrawer({ isOpen, onClose }) {
                 <PauseCircle className="w-5 h-5 text-amber-400" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base text-white tracking-tight">Suspended / Held Bills</h3>
+                <h3 className="font-extrabold text-base text-white tracking-tight">
+                  {getWindowTitle(WINDOW_IDS.HELD_BILLS, 'Suspended / Held Bills')}
+                </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   {heldBills.length} temporarily parked customer transactions
                 </p>

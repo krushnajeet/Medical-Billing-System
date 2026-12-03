@@ -10,6 +10,7 @@ import {
   Receipt
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function CustomerPaymentModal({
@@ -111,7 +112,9 @@ export default function CustomerPaymentModal({
                 <DollarSign className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Settle Customer Udhaar</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.PATIENT_PAYMENT_ENTRY, 'Patient Payment Entry')}
+                </h3>
                 <p className="text-[11px] text-emerald-100 font-medium mt-0.5">
                   Record cash receipt or digital settlement
                 </p>

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { Percent, X, Receipt } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function TaxBifurcationModal({
@@ -47,7 +48,7 @@ export default function TaxBifurcationModal({
               </div>
               <div>
                 <h3 className="font-extrabold text-base tracking-tight text-white">
-                  GST Tax Bifurcation
+                  {getWindowTitle(WINDOW_IDS.TAX_BIFURCATION, 'GST Tax Bifurcation')}
                 </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   Itemized statutory CGST & SGST output tax ledger

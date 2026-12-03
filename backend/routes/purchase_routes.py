@@ -6,7 +6,7 @@ import json
 import re
 
 from backend.database_adapter import get_db, purchase_to_dict
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.models import Purchase, PurchaseItem, PurchaseReturn, PurchaseOrder, get_iso_now
 from python_app.core.purchase_management import PurchaseManagementEngine
 
@@ -93,7 +93,7 @@ class PurchaseImportCommitRequest(BaseModel):
 # DASHBOARD STATS
 # =========================================================================
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_any_module_access([("purchases", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_purchase_statistics():
     """Real-time dynamic KPIs across all purchases, payments, and returns."""
     db = get_db()
@@ -105,7 +105,7 @@ def get_purchase_statistics():
 # BILL CALCULATION PREVIEW
 # =========================================================================
 
-@router.post("/calculate")
+@router.post("/calculate", dependencies=[Depends(require_any_module_access([("purchases", "add"), ("purchases", "edit")]))])
 def preview_purchase_calculations(req: CalculateBillRequest):
     """Calculate line item taxes (CGST/SGST vs IGST) and grand totals without saving."""
     db = get_db()
@@ -206,7 +206,7 @@ def list_purchases(
 # GET SINGLE PURCHASE DETAILS
 # =========================================================================
 
-@router.get("/{id}")
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("purchases", "view"), ("payments", "view"), ("supplier_returns", "view")]))])
 def get_purchase_details(id: str):
     """Retrieve full purchase details including items, payments, returns, and attachments."""
     db = get_db()
@@ -256,7 +256,7 @@ def create_purchase(req: CreatePurchaseRequest, current_user: Dict[str, Any] = D
 
     db = get_db()
     try:
-        data = req.dict()
+        data = req.model_dump() if hasattr(req, "model_dump") else req.dict()
         purchase = PurchaseManagementEngine.create_or_update_purchase(db, data, is_edit=False)
         return {
             "success": True,
@@ -271,12 +271,12 @@ def create_purchase(req: CreatePurchaseRequest, current_user: Dict[str, Any] = D
 # UPDATE PURCHASE
 # =========================================================================
 
-@router.put("/{id}")
+@router.put("/{id}", dependencies=[Depends(require_module_access("purchases", "edit"))])
 def update_purchase(id: str, req: CreatePurchaseRequest):
     """Update an existing purchase record."""
     db = get_db()
     try:
-        data = req.dict()
+        data = req.model_dump() if hasattr(req, "model_dump") else req.dict()
         data['id'] = id
         purchase = PurchaseManagementEngine.create_or_update_purchase(db, data, is_edit=True)
         return {
@@ -292,7 +292,7 @@ def update_purchase(id: str, req: CreatePurchaseRequest):
 # CANCEL PURCHASE
 # =========================================================================
 
-@router.post("/{id}/cancel")
+@router.post("/{id}/cancel", dependencies=[Depends(require_module_access("purchases", "delete"))])
 def cancel_purchase(id: str, req: CancelPurchaseRequest):
     """Cancel purchase invoice and reverse inventory stock & supplier ledger."""
     db = get_db()
@@ -307,7 +307,7 @@ def cancel_purchase(id: str, req: CancelPurchaseRequest):
 # RECORD PAYMENT AGAINST PURCHASE
 # =========================================================================
 
-@router.post("/{id}/payment")
+@router.post("/{id}/payment", dependencies=[Depends(require_any_module_access([("purchases", "edit"), ("payments", "add")]))])
 def record_purchase_payment(id: str, req: PurchasePaymentRequest):
     """Record payment disbursement towards a specific purchase invoice."""
     db = get_db()
@@ -329,12 +329,12 @@ def record_purchase_payment(id: str, req: PurchasePaymentRequest):
 # CREATE PURCHASE RETURN
 # =========================================================================
 
-@router.post("/{id}/return")
+@router.post("/{id}/return", dependencies=[Depends(require_any_module_access([("supplier_returns", "add"), ("purchases", "edit")]))])
 def create_purchase_return(id: str, req: PurchaseReturnRequest):
     """Create a purchase return, decrement batch inventory, and issue debit note."""
     db = get_db()
     try:
-        data = req.dict()
+        data = req.model_dump() if hasattr(req, "model_dump") else req.dict()
         data['purchaseId'] = id
         ret = PurchaseManagementEngine.create_purchase_return(db, data)
         return {
@@ -350,7 +350,7 @@ def create_purchase_return(id: str, req: PurchaseReturnRequest):
 # INVOICE ATTACHMENTS REPOSITORY
 # =========================================================================
 
-@router.post("/{id}/attachments")
+@router.post("/{id}/attachments", dependencies=[Depends(require_module_access("purchases", "edit"))])
 async def upload_purchase_attachment(id: str, file: UploadFile = File(...)):
     """Upload and attach original supplier purchase bill (PDF, JPG, PNG)."""
     db = get_db()
@@ -374,7 +374,7 @@ async def upload_purchase_attachment(id: str, file: UploadFile = File(...)):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/{id}/attachments/{att_id}/view")
+@router.get("/{id}/attachments/{att_id}/view", dependencies=[Depends(require_any_module_access([("purchases", "view"), ("reports", "view")]))])
 def view_purchase_attachment(id: str, att_id: str):
     """Stream supplier bill attachment for in-browser visual inspection."""
     db = get_db()
@@ -392,7 +392,7 @@ def view_purchase_attachment(id: str, att_id: str):
         raise HTTPException(status_code=404, detail=str(e))
 
 
-@router.get("/{id}/attachments/{att_id}/download")
+@router.get("/{id}/attachments/{att_id}/download", dependencies=[Depends(require_any_module_access([("purchases", "export"), ("purchases", "view"), ("reports", "export")]))])
 def download_purchase_attachment(id: str, att_id: str):
     """Download original supplier bill file."""
     db = get_db()
@@ -411,7 +411,7 @@ def download_purchase_attachment(id: str, att_id: str):
 # GENERATE PURCHASE BILL / GRN PDF
 # =========================================================================
 
-@router.get("/{id}/pdf")
+@router.get("/{id}/pdf", dependencies=[Depends(require_any_module_access([("purchases", "print"), ("purchases", "export"), ("purchases", "view"), ("reports", "view")]))])
 def get_purchase_invoice_pdf(id: str):
     """Download formal A4 Goods Receipt Note (GRN) / Inward Purchase Invoice PDF."""
     db = get_db()
@@ -430,7 +430,7 @@ def get_purchase_invoice_pdf(id: str):
 # IMPORT & EXPORT
 # =========================================================================
 
-@router.post("/import/preview")
+@router.post("/import/preview", dependencies=[Depends(require_module_access("purchases", "import"))])
 async def preview_purchase_import(file: UploadFile = File(...)):
     """Preview purchase import file (CSV, XLSX, JSON) with validation and duplicate checking."""
     db = get_db()
@@ -439,7 +439,7 @@ async def preview_purchase_import(file: UploadFile = File(...)):
     return preview
 
 
-@router.post("/import/commit")
+@router.post("/import/commit", dependencies=[Depends(require_module_access("purchases", "import"))])
 def commit_purchase_import(req: PurchaseImportCommitRequest):
     """Commit validated purchase import rows into database with stock updates."""
     db = get_db()
@@ -450,7 +450,7 @@ def commit_purchase_import(req: PurchaseImportCommitRequest):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("purchases", "export"), ("reports", "export")]))])
 def export_purchases_csv(
     supplier_id: str = "ALL",
     status: str = "ALL",
@@ -469,7 +469,7 @@ def export_purchases_csv(
     )
 
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("purchases", "export"), ("reports", "export")]))])
 def export_purchases_xlsx(
     supplier_id: str = "ALL",
     status: str = "ALL",
@@ -488,7 +488,7 @@ def export_purchases_xlsx(
     )
 
 
-@router.get("/export/pdf")
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("purchases", "export"), ("purchases", "print"), ("reports", "export")]))])
 def export_purchases_pdf(
     supplier_id: str = "ALL",
     status: str = "ALL",
@@ -508,7 +508,7 @@ def export_purchases_pdf(
     )
 
 
-@router.get("/export/json")
+@router.get("/export/json", dependencies=[Depends(require_any_module_access([("purchases", "export"), ("reports", "export")]))])
 def export_purchases_json(
     supplier_id: str = "ALL",
     status: str = "ALL",
@@ -531,7 +531,7 @@ def export_purchases_json(
 # TEMPLATES
 # =========================================================================
 
-@router.get("/templates/{format}")
+@router.get("/templates/{format}", dependencies=[Depends(require_module_access("purchases", "import"))])
 def download_purchase_template(format: str):
     """Download clean purchase import templates for CSV, Excel or JSON."""
     fmt = format.lower()
@@ -602,7 +602,7 @@ def download_purchase_template(format: str):
 # PURCHASE RETURNS LIST
 # =========================================================================
 
-@router.get("/returns/all")
+@router.get("/returns/all", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("return_history", "view"), ("purchases", "view")]))])
 def list_purchase_returns():
     """Retrieve all purchase returns."""
     db = get_db()

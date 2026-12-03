@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { MENU_IDS, getMenuName } from '../config/kmenu';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import {
   TrendingUp,
   DollarSign,
@@ -30,6 +33,7 @@ import {
 } from 'lucide-react';
 
 export default function DashboardPage({ setTab, onSelectSaleForPrint }) {
+  const { canViewMenu, canOpenWindow } = useModules();
   const [data, setData] = useState(null);
   const [topSelling, setTopSelling] = useState([]);
   const [lowStockList, setLowStockList] = useState([]);
@@ -128,7 +132,7 @@ export default function DashboardPage({ setTab, onSelectSaleForPrint }) {
             <div>
               <div className="flex items-center gap-2.5">
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                  Executive Telemetry & Pharmacy Command
+                  {getWindowTitle(WINDOW_IDS.DASHBOARD, 'Dashboard')} — Telemetry Command
                 </h2>
                 <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 uppercase tracking-wide">
                   Live POS Core
@@ -152,38 +156,44 @@ export default function DashboardPage({ setTab, onSelectSaleForPrint }) {
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
           </button>
 
-          <button
-            onClick={() => {
-              posSound.playClick();
-              setTab('purchases');
-            }}
-            className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition flex items-center gap-2 btn-tactile shadow-sm"
-          >
-            <Truck className="w-4 h-4 text-blue-400" />
-            <span>Inward GRN</span>
-          </button>
+          {canViewMenu(MENU_IDS.PURCHASES) && (
+            <button
+              onClick={() => {
+                posSound.playClick();
+                setTab('purchases');
+              }}
+              className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition flex items-center gap-2 btn-tactile shadow-sm"
+            >
+              <Truck className="w-4 h-4 text-blue-400" />
+              <span>{getMenuName(MENU_IDS.PURCHASES, 'Purchases')}</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              posSound.playClick();
-              setTab('medicines');
-            }}
-            className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition flex items-center gap-2 btn-tactile shadow-sm"
-          >
-            <Plus className="w-4 h-4 text-emerald-400" />
-            <span>Add Medicine</span>
-          </button>
+          {canOpenWindow(WINDOW_IDS.ADD_MEDICINE) && (
+            <button
+              onClick={() => {
+                posSound.playClick();
+                setTab('medicines', 'add');
+              }}
+              className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold rounded-xl border border-slate-700 transition flex items-center gap-2 btn-tactile shadow-sm"
+            >
+              <Plus className="w-4 h-4 text-emerald-400" />
+              <span>{getWindowTitle(WINDOW_IDS.ADD_MEDICINE, 'Add Medicine')}</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              posSound.playClick();
-              setTab('billing');
-            }}
-            className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md shadow-emerald-500/25 transition flex items-center gap-2 btn-tactile"
-          >
-            <ShoppingCart className="w-4 h-4" />
-            <span>Start POS Billing</span>
-          </button>
+          {canViewMenu(MENU_IDS.BILLING) && (
+            <button
+              onClick={() => {
+                posSound.playClick();
+                setTab('billing');
+              }}
+              className="px-5 py-2.5 bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-extrabold text-xs sm:text-sm rounded-xl shadow-md shadow-emerald-500/25 transition flex items-center gap-2 btn-tactile"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              <span>{getWindowTitle(WINDOW_IDS.CREATE_BILL, 'Create Bill')}</span>
+            </button>
+          )}
         </div>
       </div>
 

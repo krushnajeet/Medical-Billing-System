@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function PartialPurchaseBillReturnModal({ onClose, onSuccess, initialPurchaseNumber = '' }) {
   const [searchQuery, setSearchQuery] = useState(initialPurchaseNumber);
@@ -283,7 +284,7 @@ export default function PartialPurchaseBillReturnModal({ onClose, onSuccess, ini
                   <span className="text-[10px] text-indigo-200">Selected Medicines Return</span>
                 </div>
                 <h2 className="text-lg font-black tracking-tight text-white mt-0.5">
-                  Partial Purchase Bill Return
+                  {getWindowTitle(WINDOW_IDS.PARTIAL_PURCHASE_RETURN)}
                 </h2>
               </div>
             </div>

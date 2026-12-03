@@ -163,6 +163,111 @@ def require_module_access(module_id: str, action: str = "view") -> Callable:
     return _dependency
 
 
+def require_any_module_access(checks: List[tuple]) -> Callable:
+    """
+    Factory dependency allowing access if ANY of the (module_id, action) pairs is permitted.
+    Rejects with 403 Forbidden if none of the module/action checks pass.
+    """
+    def _dependency(
+        current_user: Dict[str, Any] = Depends(require_authenticated_user)
+    ) -> Dict[str, Any]:
+        db = get_db()
+        user_id = current_user.get("userId", "")
+        role = current_user.get("role", "")
+        is_active = current_user.get("isActive", False)
+
+        last_reason = "Permission denied."
+        for mod_id, act in checks:
+            allowed, reason = ModuleManagementEngine.evaluate_permission(
+                db=db,
+                user_id=user_id,
+                user_role=role,
+                is_user_active=is_active,
+                module_id=mod_id,
+                action=act
+            )
+            if allowed:
+                return current_user
+            last_reason = reason
+
+        primary_mod = checks[0][0] if checks else "SYSTEM"
+        ModuleManagementEngine.log_audit(
+            db=db,
+            user_id=user_id,
+            username=current_user.get("username", ""),
+            action="UNAUTHORIZED_MODULE_ACCESS",
+            module_id=primary_mod,
+            result="DENIED",
+            reason=last_reason
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=last_reason
+        )
+
+    return _dependency
+
+
+def require_submodule_access(module_id: str, submodule_code: str) -> Callable:
+    """
+    Factory dependency creating a route-level authorization checker for (module_id, submodule_code).
+    Verifies that the user has explicit permission to open/use a submodule.
+    """
+    def _dependency(
+        current_user: Dict[str, Any] = Depends(require_authenticated_user)
+    ) -> Dict[str, Any]:
+        db = get_db()
+        user_id = current_user.get("userId", "")
+        role = current_user.get("role", "")
+        is_active = current_user.get("isActive", False)
+
+        from python_app.core.form_builder_engine import FormBuilderEngine
+        allowed, reason = FormBuilderEngine.evaluate_submodule_permission(
+            db=db,
+            user_id=user_id,
+            user_role=role,
+            is_user_active=is_active,
+            module_id=module_id,
+            submodule_code=submodule_code
+        )
+
+        if not allowed:
+            ModuleManagementEngine.log_audit(
+                db=db,
+                user_id=user_id,
+                username=current_user.get("username", ""),
+                action="UNAUTHORIZED_SUBMODULE_ACCESS",
+                module_id=module_id,
+                result="DENIED",
+                reason=f"Submodule '{submodule_code}': {reason}"
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=reason
+            )
+
+        return current_user
+
+    return _dependency
+
+
+def can_access_submodule(module_id: str, submodule_code: str, user: Optional[Dict[str, Any]] = None) -> bool:
+    """Checks whether the given user session can access a submodule."""
+    if not user or not is_authenticated(user):
+        return False
+    db = get_db()
+    from python_app.core.form_builder_engine import FormBuilderEngine
+    allowed, _ = FormBuilderEngine.evaluate_submodule_permission(
+        db=db,
+        user_id=user.get("userId") or user.get("id"),
+        user_role=user.get("role"),
+        is_user_active=user.get("isActive", False),
+        module_id=module_id,
+        submodule_code=submodule_code
+    )
+    return allowed
+
+
 # ============================================================================
 # Architectural Interface Methods (Matching Integration Contract Specification)
 # ============================================================================

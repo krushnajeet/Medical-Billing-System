@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function LinkUnregisteredBillModal({
@@ -107,7 +108,9 @@ export default function LinkUnregisteredBillModal({
                 <Receipt className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base">Link Unregistered Bill to Patient</h3>
+                <h3 className="font-black text-base">
+                  {getWindowTitle(WINDOW_IDS.LINK_UNREGISTERED_BILL, 'Link Unregistered Bill to Patient')}
+                </h3>
                 <p className="text-xs text-teal-100">
                   Target Patient: <span className="font-bold">{customer?.name}</span> ({customer?.customerId})
                 </p>

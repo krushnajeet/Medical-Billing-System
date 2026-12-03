@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import PurchaseEntryModal from '../components/PurchaseEntryModal';
 import PurchaseDetailModal from '../components/PurchaseDetailModal';
 import PurchasePaymentModal from '../components/PurchasePaymentModal';
@@ -39,7 +41,15 @@ import PurchaseImportModal from '../components/PurchaseImportModal';
 import PurchaseExportModal from '../components/PurchaseExportModal';
 import PurchaseReportsModal from '../components/PurchaseReportsModal';
 
-export default function PurchasesPage() {
+export default function PurchasesPage({ initialAction = null, navTs = 0 }) {
+  const { canOpenWindow, hasPermission } = useModules();
+  const canAdd = hasPermission('purchases', 'add');
+  const canEdit = hasPermission('purchases', 'edit');
+  const canImport = hasPermission('purchases', 'import');
+  const canExport = hasPermission('purchases', 'export');
+  const canPrint = hasPermission('purchases', 'print');
+  const canPay = canOpenWindow(WINDOW_IDS.SUPPLIER_PAYMENT_ENTRY) || hasPermission('payments', 'add') || canEdit;
+  const canReturn = canOpenWindow(WINDOW_IDS.CREATE_SUPPLIER_RETURN) || hasPermission('supplier_returns', 'add');
   const [purchases, setPurchases] = useState([]);
   const [stats, setStats] = useState(null);
   const [suppliers, setSuppliers] = useState([]);
@@ -173,34 +183,72 @@ export default function PurchasesPage() {
   };
 
   const handleOpenEntry = (purchaseToEdit = null) => {
+    const winId = purchaseToEdit ? WINDOW_IDS.EDIT_PURCHASE : WINDOW_IDS.ADD_PURCHASE;
+    const permAct = purchaseToEdit ? canEdit : canAdd;
+    if (!permAct || !canOpenWindow(winId)) {
+      posSound.playWarning();
+      alert(`Permission denied for ${getWindowTitle(winId, 'Purchase Entry')}`);
+      return;
+    }
     posSound.playClick();
     setTargetPurchase(purchaseToEdit);
     setActiveModal('entry');
   };
 
   const handleOpenDetail = (p) => {
+    if (!canOpenWindow(WINDOW_IDS.PURCHASE_DETAILS)) {
+      posSound.playWarning();
+      alert(`Permission denied for ${getWindowTitle(WINDOW_IDS.PURCHASE_DETAILS, 'Purchase Details')}`);
+      return;
+    }
     posSound.playClick();
     setTargetPurchase(p);
     setActiveModal('detail');
   };
 
   const handleOpenPayment = (p) => {
+    if (!canPay) {
+      posSound.playWarning();
+      alert(`Permission denied for ${getWindowTitle(WINDOW_IDS.SUPPLIER_PAYMENT_ENTRY, 'Supplier Payment Entry')}`);
+      return;
+    }
     posSound.playClick();
     setTargetPurchase(p);
     setActiveModal('payment');
   };
 
   const handleOpenReturn = (p) => {
+    if (!canReturn) {
+      posSound.playWarning();
+      alert(`Permission denied for ${getWindowTitle(WINDOW_IDS.CREATE_SUPPLIER_RETURN, 'Create Supplier Return')}`);
+      return;
+    }
     posSound.playClick();
     setTargetPurchase(p);
     setActiveModal('return');
   };
 
-  const handleDownloadPDF = (p) => {
+  const handleDownloadPDF = async (p) => {
+    if (!canPrint) {
+      posSound.playWarning();
+      alert('Permission denied: Print permission required.');
+      return;
+    }
     posSound.playClick();
     const pid = p.id || p.purchaseInvoiceNumber;
-    window.open(`/api/purchases/${pid}/pdf`, '_blank');
+    try {
+      await api.downloadFile(`/api/purchases/${pid}/pdf`, `purchase_${pid}.pdf`, true);
+    } catch (err) {
+      alert('Failed to download purchase PDF: ' + err.message);
+    }
   };
+
+  useEffect(() => {
+    if (!initialAction || loading) return;
+    if (initialAction === 'add') handleOpenEntry(null);
+    else if (initialAction === 'import' && canImport && canOpenWindow(WINDOW_IDS.IMPORT_PURCHASES)) setActiveModal('import');
+    else if (initialAction === 'export' && canExport && canOpenWindow(WINDOW_IDS.EXPORT_PURCHASES)) setActiveModal('export');
+  }, [initialAction, navTs]);
 
   const formatCurrency = (val) => {
     const num = Number(val || 0);
@@ -218,7 +266,7 @@ export default function PurchasesPage() {
             </div>
             <div>
               <h1 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-                <span>Purchase & Inward Management</span>
+                <span>{getWindowTitle(WINDOW_IDS.PURCHASE_LIST, 'Purchase List')}</span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 font-mono font-bold border border-blue-200">
                   {stats?.totalPurchaseBills ?? purchases.length} Invoices
                 </span>
@@ -240,46 +288,54 @@ export default function PurchasesPage() {
             <RotateCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
-            onClick={() => {
-              posSound.playClick();
-              setActiveModal('import');
-            }}
-            className="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs rounded-xl transition shadow-sm hover:bg-slate-50 flex items-center gap-1.5 active:scale-95"
-          >
-            <Upload className="w-3.5 h-3.5 text-blue-600" />
-            <span>Import</span>
-          </button>
+          {canImport && canOpenWindow(WINDOW_IDS.IMPORT_PURCHASES) && (
+            <button
+              onClick={() => {
+                posSound.playClick();
+                setActiveModal('import');
+              }}
+              className="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs rounded-xl transition shadow-sm hover:bg-slate-50 flex items-center gap-1.5 active:scale-95"
+            >
+              <Upload className="w-3.5 h-3.5 text-blue-600" />
+              <span>Import</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              posSound.playClick();
-              setActiveModal('export');
-            }}
-            className="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs rounded-xl transition shadow-sm hover:bg-slate-50 flex items-center gap-1.5 active:scale-95"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Export</span>
-          </button>
+          {canExport && canOpenWindow(WINDOW_IDS.EXPORT_PURCHASES) && (
+            <button
+              onClick={() => {
+                posSound.playClick();
+                setActiveModal('export');
+              }}
+              className="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs rounded-xl transition shadow-sm hover:bg-slate-50 flex items-center gap-1.5 active:scale-95"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Export</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => {
-              posSound.playClick();
-              setActiveModal('reports');
-            }}
-            className="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs rounded-xl transition shadow-sm hover:bg-slate-50 flex items-center gap-1.5 active:scale-95"
-          >
-            <FileText className="w-3.5 h-3.5 text-purple-600" />
-            <span>Reports</span>
-          </button>
+          {canOpenWindow(WINDOW_IDS.PURCHASE_REPORTS) && (
+            <button
+              onClick={() => {
+                posSound.playClick();
+                setActiveModal('reports');
+              }}
+              className="px-3.5 py-2.5 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 font-bold text-xs rounded-xl transition shadow-sm hover:bg-slate-50 flex items-center gap-1.5 active:scale-95"
+            >
+              <FileText className="w-3.5 h-3.5 text-purple-600" />
+              <span>Reports</span>
+            </button>
+          )}
 
-          <button
-            onClick={() => handleOpenEntry(null)}
-            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition shadow-md shadow-blue-600/20 flex items-center gap-2 active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Purchase Bill</span>
-          </button>
+          {canAdd && canOpenWindow(WINDOW_IDS.ADD_PURCHASE) && (
+            <button
+              onClick={() => handleOpenEntry(null)}
+              className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl transition shadow-md shadow-blue-600/20 flex items-center gap-2 active:scale-95"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{getWindowTitle(WINDOW_IDS.ADD_PURCHASE, 'Add Purchase')}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -722,7 +778,7 @@ export default function PurchasesPage() {
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1">
                           {/* Settle Payment Button (if due > 0 and not cancelled) */}
-                          {outstanding > 0 && !isCancelled && (
+                          {outstanding > 0 && !isCancelled && canPay && (
                             <button
                               onClick={() => handleOpenPayment(p)}
                               className="px-2 py-1 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-lg font-bold text-[10px] transition flex items-center gap-1 shadow-xs"
@@ -734,40 +790,44 @@ export default function PurchasesPage() {
                           )}
 
                           {/* View Details */}
-                          <button
-                            onClick={() => handleOpenDetail(p)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                            title="View Purchase Dossier"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
+                          {canOpenWindow(WINDOW_IDS.PURCHASE_DETAILS) && (
+                            <button
+                              onClick={() => handleOpenDetail(p)}
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                              title={getWindowTitle(WINDOW_IDS.PURCHASE_DETAILS, 'Purchase Details')}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Print / Download GRN PDF */}
-                          <button
-                            onClick={() => handleDownloadPDF(p)}
-                            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                            title="Download Official GRN PDF"
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                          </button>
+                          {canPrint && (
+                            <button
+                              onClick={() => handleDownloadPDF(p)}
+                              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                              title="Download Official GRN PDF"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Create Return */}
-                          {!isCancelled && !isDraft && (
+                          {!isCancelled && !isDraft && canReturn && (
                             <button
                               onClick={() => handleOpenReturn(p)}
                               className="p-1.5 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-800 transition"
-                              title="Create Purchase Return / Debit Note"
+                              title={getWindowTitle(WINDOW_IDS.CREATE_SUPPLIER_RETURN, 'Create Supplier Return')}
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
                           )}
 
                           {/* Edit if Draft */}
-                          {isDraft && (
+                          {isDraft && canEdit && canOpenWindow(WINDOW_IDS.EDIT_PURCHASE) && (
                             <button
                               onClick={() => handleOpenEntry(p)}
                               className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-                              title="Edit Draft Purchase"
+                              title={getWindowTitle(WINDOW_IDS.EDIT_PURCHASE, 'Edit Purchase')}
                             >
                               <Edit className="w-3.5 h-3.5" />
                             </button>

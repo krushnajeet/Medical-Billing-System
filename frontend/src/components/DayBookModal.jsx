@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { DollarSign, X, Calendar, CreditCard, QrCode, ArrowDownRight, ArrowUpRight, CheckCircle2 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DayBookModal({ isOpen, onClose }) {
@@ -78,7 +79,9 @@ export default function DayBookModal({ isOpen, onClose }) {
                 <DollarSign className="w-5 h-5 text-emerald-400" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base tracking-tight text-white">Day Book & Cash Drawer Status</h3>
+                <h3 className="font-extrabold text-base tracking-tight text-white">
+                  {getWindowTitle(WINDOW_IDS.DAY_BOOK, 'Day Book & Cash Drawer Status')}
+                </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   Date: {new Date().toLocaleDateString('en-IN')}
                 </p>

@@ -13,6 +13,7 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function StockAdjustModal({
@@ -166,7 +167,7 @@ export default function StockAdjustModal({
             </div>
             <div>
               <h3 className="font-black text-base leading-tight">
-                Stock Inventory Adjustment
+                {getWindowTitle(WINDOW_IDS.STOCK_ADJUSTMENT, 'Stock Adjustment')}
               </h3>
               <p className="text-[11px] text-emerald-100 font-medium">
                 {medicine.name} • [{medicine.medicineId || medicine.id}]

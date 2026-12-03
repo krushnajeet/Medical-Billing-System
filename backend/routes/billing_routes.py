@@ -11,9 +11,10 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, sale_to_dict, sale_item_to_dict
 from backend.auth import get_current_user_optional
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.models import Sale, SaleItem, parse_money
 from python_app.core.billing_management import BillingManagementEngine
+from python_app.core.form_builder_engine import FormBuilderEngine
 
 router = APIRouter(prefix="/api/sales", tags=["Sales & POS Billing"])
 
@@ -72,7 +73,7 @@ class LinkBillPatientRequest(BaseModel):
 
 # ==================== Dashboard Metrics ====================
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_any_module_access([("billing", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_billing_dashboard_stats():
     """Retrieve real-time sales & billing dashboard KPI metrics."""
     db = get_db()
@@ -118,18 +119,29 @@ def list_sales(
             page=page,
             limit=limit
         )
+        if current_user and isinstance(result, dict) and "bills" in result:
+            u_role = current_user.get("role", "PHARMACIST")
+            u_id = current_user.get("userId")
+            result["bills"] = [FormBuilderEngine.sanitize_record_for_user(db, b, "sales_form", u_role, u_id) for b in result["bills"]]
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 # ==================== Get Sale Detail ====================
 
-@router.get("/{id}")
-def get_sale_detail(id: str):
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("billing", "view"), ("payments", "view"), ("patient_returns", "view")]))])
+def get_sale_detail(
+    id: str,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
+):
     """Fetch complete sale bill with returnable item status and return history."""
     db = get_db()
     try:
         sale_data = BillingManagementEngine.get_bill_detail(db, id)
+        if current_user and isinstance(sale_data, dict):
+            u_role = current_user.get("role", "PHARMACIST")
+            u_id = current_user.get("userId")
+            sale_data = FormBuilderEngine.sanitize_record_for_user(db, sale_data, "sales_form", u_role, u_id)
         return {
             "success": True,
             "sale": sale_data
@@ -149,7 +161,9 @@ def create_sale(req: CreateSaleRequest, current_user: Dict[str, Any] = Depends(r
 
     db = get_db()
     try:
-        sale_obj = BillingManagementEngine.create_sale(db, req.dict(), current_user)
+        sale_payload = req.model_dump() if hasattr(req, "model_dump") else req.dict()
+        user_info = current_user if isinstance(current_user, dict) else {"username": "admin", "role": "ADMIN"}
+        sale_obj = BillingManagementEngine.create_sale(db, sale_payload, user_info)
         return {
             "success": True,
             "message": f"Sale completed successfully with invoice #{sale_obj.invoiceNumber}",
@@ -162,7 +176,7 @@ def create_sale(req: CreateSaleRequest, current_user: Dict[str, Any] = Depends(r
 
 # ==================== Additional Payments on Bill ====================
 
-@router.post("/{id}/payment")
+@router.post("/{id}/payment", dependencies=[Depends(require_any_module_access([("billing", "edit"), ("payments", "add")]))])
 def add_bill_payment(
     id: str,
     req: AddBillPaymentRequest,
@@ -180,7 +194,7 @@ def add_bill_payment(
 
 # ==================== Link Unregistered Bill to Patient ====================
 
-@router.post("/{id}/link-patient")
+@router.post("/{id}/link-patient", dependencies=[Depends(require_module_access("billing", "edit"))])
 def link_bill_patient(
     id: str,
     req: LinkBillPatientRequest,
@@ -224,7 +238,7 @@ def cancel_sale(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.post("/{id}/revert")
+@router.post("/{id}/revert", dependencies=[Depends(require_module_access("billing", "delete"))])
 def revert_sale(
     id: str,
     req: RevertSaleRequest,
@@ -235,7 +249,7 @@ def revert_sale(
 
 # ==================== PDF Generation (A4 & Thermal) ====================
 
-@router.get("/{id}/pdf")
+@router.get("/{id}/pdf", dependencies=[Depends(require_any_module_access([("billing", "print"), ("billing", "export"), ("billing", "view"), ("reports", "view")]))])
 def download_invoice_pdf(id: str, duplicate: bool = False):
     """Download or view professional ReportLab A4 medical invoice PDF."""
     db = get_db()
@@ -254,7 +268,7 @@ def download_invoice_pdf(id: str, duplicate: bool = False):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"PDF generation error: {str(e)}")
 
-@router.get("/{id}/thermal-pdf")
+@router.get("/{id}/thermal-pdf", dependencies=[Depends(require_any_module_access([("billing", "print"), ("billing", "view"), ("reports", "view")]))])
 def download_thermal_receipt_pdf(id: str, duplicate: bool = False, width: int = 80):
     """Generate compact 80mm ReportLab thermal receipt PDF for direct POS printing."""
     db = get_db()
@@ -277,7 +291,7 @@ def download_thermal_receipt_pdf(id: str, duplicate: bool = False, width: int = 
 
 # ==================== Reports & Spreadsheet Exports ====================
 
-@router.get("/reports/summary")
+@router.get("/reports/summary", dependencies=[Depends(require_any_module_access([("billing", "view"), ("reports", "view")]))])
 def get_billing_reports(
     reportType: str = "DAILY_SALES",
     startDate: str = "",
@@ -296,7 +310,7 @@ def get_billing_reports(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("billing", "export"), ("reports", "export")]))])
 def export_sales_csv(
     search: str = "",
     startDate: str = "",
@@ -324,7 +338,7 @@ def export_sales_csv(
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("billing", "export"), ("reports", "export")]))])
 def export_sales_xlsx(
     search: str = "",
     startDate: str = "",

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, doctor_to_dict
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.models import Doctor
 from python_app.core.doctor_import_export import (
     import_sample_doctors,
@@ -173,7 +173,7 @@ def validate_schedule_times(sched: ScheduleItem) -> Optional[str]:
 
 # ==================== Endpoints ====================
 
-@router.get("/next-id")
+@router.get("/next-id", dependencies=[Depends(require_any_module_access([("doctors", "add"), ("doctors", "view")]))])
 def get_next_doctor_id():
     """Generates the next sequential unique Doctor ID in DOC-0001 format."""
     db = get_db()
@@ -183,7 +183,7 @@ def get_next_doctor_id():
         "doctorId": next_id
     }
 
-@router.post("/validate-registration")
+@router.post("/validate-registration", dependencies=[Depends(require_any_module_access([("doctors", "add"), ("doctors", "edit")]))])
 def validate_registration(req: ValidateRegRequest):
     """Checks whether a medical registration number is already registered."""
     db = get_db()
@@ -194,7 +194,7 @@ def validate_registration(req: ValidateRegRequest):
         "message": "Registration number is already in use by another doctor." if exists else "Registration number is available."
     }
 
-@router.get("/revenue-report")
+@router.get("/revenue-report", dependencies=[Depends(require_any_module_access([("doctors", "view"), ("reports", "view")]))])
 def get_doctor_revenue_report():
     """Aggregates historical sales, consultations, and revenue doctor-wise."""
     db = get_db()
@@ -261,14 +261,17 @@ def list_doctors(
 ):
     """Retrieves all registered doctors with optional search and department filters."""
     db = get_db()
-    doctors = db.get_doctors(search=search, department=department, status=status)
+    search_str = search if isinstance(search, str) else ""
+    dept_str = department if isinstance(department, str) else ""
+    status_str = status if isinstance(status, str) else ""
+    doctors = db.get_doctors(search=search_str, department=dept_str, status=status_str)
     return {
         "success": True,
         "count": len(doctors),
         "doctors": [doctor_to_dict(d, db=db) for d in doctors]
     }
 
-@router.get("/{id}")
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("doctors", "view"), ("billing", "view")]))])
 def get_doctor_details(id: str):
     """Retrieves a single doctor record including all normalized child tables."""
     db = get_db()
@@ -389,7 +392,7 @@ def delete_doctor(id: str, current_user: Dict[str, Any] = Depends(require_module
         "message": "Doctor and all associated records removed successfully."
     }
 
-@router.post("/import-sample")
+@router.post("/import-sample", dependencies=[Depends(require_module_access("doctors", "import"))])
 async def import_sample_doctors_endpoint(file: Optional[UploadFile] = None):
     """
     Imports 10 sample doctor records.
@@ -418,7 +421,7 @@ async def import_sample_doctors_endpoint(file: Optional[UploadFile] = None):
         "summary": summary
     }
 
-@router.get("/export-json")
+@router.get("/export-json", dependencies=[Depends(require_any_module_access([("doctors", "export"), ("reports", "export")]))])
 def export_doctors_endpoint(
     ids: str = Query("", description="Comma-separated doctor IDs to export"),
     department: str = Query("", description="Filter by department"),
@@ -492,7 +495,7 @@ def get_filtered_doctors_list(
 
 # ==================== Unified Import & Export Endpoints ====================
 
-@router.post("/import/preview")
+@router.post("/import/preview", dependencies=[Depends(require_module_access("doctors", "import"))])
 async def preview_doctor_import(
     file: Optional[UploadFile] = File(None)
 ):
@@ -537,7 +540,7 @@ async def preview_doctor_import(
         else:
             raise HTTPException(status_code=400, detail="Unsupported file format. Please upload a .csv or .json file.")
 
-@router.post("/import/commit")
+@router.post("/import/commit", dependencies=[Depends(require_module_access("doctors", "import"))])
 def commit_doctor_import(req: CommitImportRequest):
     """
     Commits selected doctor records from the import preview into the database.
@@ -561,7 +564,7 @@ def commit_doctor_import(req: CommitImportRequest):
         "summary": summary
     }
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("doctors", "export"), ("reports", "export")]))])
 def export_doctors_csv_endpoint(
     ids: str = Query("", description="Comma-separated doctor IDs to export"),
     department: str = Query("", description="Filter by department"),
@@ -593,7 +596,7 @@ def export_doctors_csv_endpoint(
         }
     )
 
-@router.get("/export/pdf")
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("doctors", "export"), ("doctors", "print"), ("reports", "export")]))])
 def export_doctors_pdf_endpoint(
     type: str = Query("summary", description="Report type: summary or detailed"),
     ids: str = Query("", description="Comma-separated doctor IDs to export"),
@@ -635,7 +638,7 @@ def export_doctors_pdf_endpoint(
         }
     )
 
-@router.get("/templates/csv")
+@router.get("/templates/csv", dependencies=[Depends(require_module_access("doctors", "import"))])
 def download_csv_template():
     """Serves doctor_import_template.csv for client download."""
     root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -648,7 +651,7 @@ def download_csv_template():
         filename="doctor_import_template.csv"
     )
 
-@router.get("/templates/json")
+@router.get("/templates/json", dependencies=[Depends(require_module_access("doctors", "import"))])
 def download_json_template():
     """Serves doctor_import_template.json for client download."""
     root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -661,7 +664,7 @@ def download_json_template():
         filename="doctor_import_template.json"
     )
 
-@router.get("/history")
+@router.get("/history", dependencies=[Depends(require_module_access("doctors", "view"))])
 def get_history_endpoint():
     """Retrieves full import and export audit log."""
     db = get_db()

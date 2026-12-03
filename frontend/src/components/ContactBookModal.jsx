@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { Users, Building2, Search, Phone, Mail, MapPin, X } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function ContactBookModal({ isOpen, onClose }) {
@@ -74,7 +75,9 @@ export default function ContactBookModal({ isOpen, onClose }) {
                 <Users className="w-5 h-5 text-emerald-400" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base tracking-tight text-white">General Contact Directory</h3>
+                <h3 className="font-extrabold text-base tracking-tight text-white">
+                  {getWindowTitle(WINDOW_IDS.CONTACT_BOOK, 'General Contact Directory')}
+                </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   Patients, physicians & wholesale distributor ledger
                 </p>

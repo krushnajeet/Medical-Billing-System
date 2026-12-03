@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 const INDIAN_STATES = [
@@ -353,7 +354,9 @@ export default function SupplierModal({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-black text-base leading-tight">
-                    {supplier ? 'Edit Supplier Profile' : 'Register New Vendor / Supplier'}
+                    {supplier
+                      ? getWindowTitle(WINDOW_IDS.EDIT_SUPPLIER, 'Edit Supplier')
+                      : getWindowTitle(WINDOW_IDS.ADD_SUPPLIER, 'Add Supplier')}
                   </h3>
                   <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold border border-white/30 text-white">
                     {supplier ? (supplier.supplierId || supplier.id) : 'AUTO-GEN'}

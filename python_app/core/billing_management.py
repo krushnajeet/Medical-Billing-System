@@ -272,8 +272,9 @@ class BillingManagementEngine:
         now_dt = datetime.datetime.now()
         today_date_str = now_dt.strftime('%Y-%m-%d')
 
-        user_name = (current_user or {}).get('fullName') or (current_user or {}).get('username') or 'Administrator'
-        user_id = (current_user or {}).get('userId') or 'admin'
+        u_dict = current_user if isinstance(current_user, dict) else {}
+        user_name = u_dict.get('fullName') or u_dict.get('username') or 'Administrator'
+        user_id = u_dict.get('userId') or 'admin'
 
         items_input = data.get('items', [])
         if not items_input:
@@ -812,8 +813,9 @@ class BillingManagementEngine:
         """Record subsequent payment against a credit or partially paid invoice."""
         db.load()
         now_iso = get_iso_now()
-        user_name = (current_user or {}).get('fullName') or (current_user or {}).get('username') or 'Administrator'
-        user_id = (current_user or {}).get('userId') or 'admin'
+        u_dict = current_user if isinstance(current_user, dict) else {}
+        user_name = u_dict.get('fullName') or u_dict.get('username') or 'Administrator'
+        user_id = u_dict.get('userId') or 'admin'
 
         ref_clean = str(invoice_ref).strip().lower()
         sales_docs = db._data.get('tables', {}).get('sales', [])

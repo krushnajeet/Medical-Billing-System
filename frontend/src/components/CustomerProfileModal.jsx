@@ -24,6 +24,7 @@ import {
   Activity
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 import LinkUnregisteredBillModal from './LinkUnregisteredBillModal';
 import InvoiceDetailModal from './InvoiceDetailModal';
@@ -78,10 +79,14 @@ export default function CustomerProfileModal({
   const paymentHistory = profileData?.paymentHistory || [];
   const summary = profileData?.summary || {};
 
-  const handleDownloadStatement = () => {
+  const handleDownloadStatement = async () => {
     posSound.playClick();
     const id = customer.customerId || customer.id;
-    window.open(`/api/customers/${id}/statement/pdf`, '_blank');
+    try {
+      await api.downloadFile(`/api/customers/${id}/statement/pdf`, `patient_statement_${id}.pdf`, true);
+    } catch (err) {
+      alert('Statement download failed: ' + err.message);
+    }
   };
 
   return (
@@ -107,7 +112,7 @@ export default function CustomerProfileModal({
               <div>
                 <div className="flex items-center gap-2.5">
                   <h3 className="font-black text-lg tracking-tight leading-tight text-white">
-                    {customer.name || 'Customer Dossier'}
+                    {customer.name || getWindowTitle(WINDOW_IDS.PATIENT_DETAILS, 'Patient Details')}
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full bg-teal-900/60 text-teal-200 border border-teal-500/40 text-xs font-mono font-bold">
                     {customer.customerId || 'CUST'}

@@ -18,8 +18,8 @@ from python_app.core.models import (
     get_iso_now
 )
 
-# Standard actions supported across all modules
-ALL_ACTIONS = ['view', 'add', 'edit', 'delete', 'approve', 'export', 'print', 'manage_settings']
+# Standard 12 actions supported across all modules
+ALL_ACTIONS = ['view', 'add', 'edit', 'delete', 'search', 'import', 'export', 'print', 'approve', 'cancel', 'restore', 'manage_settings']
 
 # Official List of Real Medical Billing Modules
 DEFAULT_MODULES = [
@@ -248,50 +248,119 @@ DEFAULT_MODULES = [
 DEFAULT_ROLES = [
     {
         "id": "SUPER_ADMIN",
-        "name": "Super Administrator",
-        "description": "Unrestricted master system access across all modules and configuration. Cannot be locked out or deleted.",
+        "name": "Super Admin",
+        "code": "SUPER_ADMIN",
+        "department": "Administration",
+        "category": "Executive",
+        "description": "Complete system control. Master authority over all modules, staff accounts, security and configuration.",
         "isBuiltIn": True
     },
     {
         "id": "ADMIN",
-        "name": "Administrator",
-        "description": "Administrative authority over pharmacy operations, module management, user management and system settings.",
+        "name": "Admin",
+        "code": "ADMIN",
+        "department": "Administration",
+        "category": "Management",
+        "description": "Application administration, staff governance, module activation and store settings.",
         "isBuiltIn": True
     },
     {
         "id": "MANAGER",
-        "name": "Store Manager",
-        "description": "Operational oversight with approvals, inventory control, full billing, returns, and business report visibility.",
+        "name": "Manager",
+        "code": "MANAGER",
+        "department": "Operations",
+        "category": "Management",
+        "description": "Daily business management, approvals, inventory control, full billing, returns, and business report visibility.",
         "isBuiltIn": True
     },
     {
         "id": "PHARMACIST",
         "name": "Pharmacist",
-        "description": "Licensed pharmacist handling medicine dispensing, patient khata, prescription verification and sales returns.",
+        "code": "PHARMACIST",
+        "department": "Pharmacy",
+        "category": "Clinical",
+        "description": "Medicine and dispensing operations, prescription verification, drug schedules and patient returns.",
+        "isBuiltIn": True
+    },
+    {
+        "id": "DOCTOR",
+        "name": "Doctor",
+        "code": "DOCTOR",
+        "department": "Clinical",
+        "category": "Clinical",
+        "description": "Authorized patient and prescription access, clinical notes and doctor consultations.",
         "isBuiltIn": True
     },
     {
         "id": "CASHIER",
         "name": "Cashier",
-        "description": "Point-of-sale checkout, cash/UPI receipt collection, customer creation and receipt printing.",
+        "code": "CASHIER",
+        "department": "Billing",
+        "category": "Operations",
+        "description": "Billing and payment operations, POS counter checkout, cash/UPI receipt collection and receipt printing.",
+        "isBuiltIn": True
+    },
+    {
+        "id": "BILLING_STAFF",
+        "name": "Billing Staff",
+        "code": "BILLING_STAFF",
+        "department": "Billing",
+        "category": "Operations",
+        "description": "Sales and invoice management, patient lookup, billing counter operations and invoice reprinting.",
+        "isBuiltIn": True
+    },
+    {
+        "id": "INVENTORY_MANAGER",
+        "name": "Inventory Manager",
+        "code": "INVENTORY_MANAGER",
+        "department": "Warehouse",
+        "category": "Inventory",
+        "description": "Complete inventory management, stock audits, valuation, stock transfers and supplier inward approvals.",
         "isBuiltIn": True
     },
     {
         "id": "INVENTORY_STAFF",
         "name": "Inventory Staff",
-        "description": "Warehouse and stock inward operations, GRN processing, stock adjustments and expiry surveillance.",
+        "code": "INVENTORY_STAFF",
+        "department": "Warehouse",
+        "category": "Inventory",
+        "description": "Stock-related operations, inward GRN processing, stock adjustments and expiry surveillance.",
+        "isBuiltIn": True
+    },
+    {
+        "id": "PURCHASE_MANAGER",
+        "name": "Purchase Manager",
+        "code": "PURCHASE_MANAGER",
+        "department": "Procurement",
+        "category": "Procurement",
+        "description": "Supplier and purchase operations, purchase orders, distributor bills and debit notes.",
         "isBuiltIn": True
     },
     {
         "id": "ACCOUNTANT",
         "name": "Accountant",
-        "description": "Financial accounting, customer and supplier ledger reconciliation, GST reporting and payments.",
+        "code": "ACCOUNTANT",
+        "department": "Finance",
+        "category": "Finance",
+        "description": "Financial and payment records, customer and supplier ledger reconciliation, GST reporting and payments.",
+        "isBuiltIn": True
+    },
+    {
+        "id": "RECEPTIONIST",
+        "name": "Receptionist",
+        "code": "RECEPTIONIST",
+        "department": "Front Desk",
+        "category": "Front Desk",
+        "description": "Patient registration and basic information, appointments, patient directory and inquiry.",
         "isBuiltIn": True
     },
     {
         "id": "REPORTS_VIEWER",
         "name": "Reports Viewer",
-        "description": "Read-only auditor access to operational dashboards, reports, and audit logs.",
+        "code": "REPORTS_VIEWER",
+        "department": "Audit",
+        "category": "Audit",
+        "description": "Read-only reporting access across sales, purchases, inventory, GST and operational dashboards.",
         "isBuiltIn": True
     }
 ]
@@ -307,7 +376,7 @@ def get_default_role_permissions(role_id: str) -> Dict[str, List[str]]:
         perms = {}
         for m in DEFAULT_MODULES:
             mid = m["id"]
-            if mid in ["settings", "users"]:
+            if mid in ["settings", "users", "backup"]:
                 perms[mid] = ["view"]
             elif mid == "audit_logs":
                 perms[mid] = ["view", "export"]
@@ -330,12 +399,44 @@ def get_default_role_permissions(role_id: str) -> Dict[str, List[str]]:
             "ai_copilot": ["view", "add"]
         }
 
+    if role_id_clean == "DOCTOR":
+        return {
+            "dashboard": ["view"],
+            "customers": ["view", "add", "edit"],
+            "doctors": ["view", "add", "edit"],
+            "medicines": ["view"],
+            "inventory": ["view"]
+        }
+
     if role_id_clean == "CASHIER":
         return {
+            "dashboard": ["view"],
             "billing": ["view", "add", "print"],
             "customers": ["view", "add"],
             "medicines": ["view"],
             "invoices_pdf": ["view", "print"]
+        }
+
+    if role_id_clean == "BILLING_STAFF":
+        return {
+            "dashboard": ["view"],
+            "billing": ["view", "add", "edit", "print"],
+            "customers": ["view", "add", "edit"],
+            "medicines": ["view"],
+            "patient_returns": ["view", "add"],
+            "invoices_pdf": ["view", "print"]
+        }
+
+    if role_id_clean == "INVENTORY_MANAGER":
+        return {
+            "dashboard": ["view"],
+            "medicines": ["view", "add", "edit", "delete", "export", "print"],
+            "inventory": ["view", "add", "edit", "delete", "export", "print"],
+            "expiry": ["view", "add", "edit", "export", "print"],
+            "purchases": ["view", "add", "edit", "approve", "print"],
+            "supplier_returns": ["view", "add", "edit", "approve", "print"],
+            "return_history": ["view", "export"],
+            "suppliers": ["view", "add", "edit"]
         }
 
     if role_id_clean == "INVENTORY_STAFF":
@@ -349,6 +450,17 @@ def get_default_role_permissions(role_id: str) -> Dict[str, List[str]]:
             "suppliers": ["view"]
         }
 
+    if role_id_clean == "PURCHASE_MANAGER":
+        return {
+            "dashboard": ["view"],
+            "purchases": ["view", "add", "edit", "approve", "export", "print"],
+            "supplier_returns": ["view", "add", "edit", "approve", "export", "print"],
+            "suppliers": ["view", "add", "edit", "export"],
+            "medicines": ["view"],
+            "inventory": ["view"],
+            "reports": ["view", "export"]
+        }
+
     if role_id_clean == "ACCOUNTANT":
         return {
             "dashboard": ["view"],
@@ -357,7 +469,16 @@ def get_default_role_permissions(role_id: str) -> Dict[str, List[str]]:
             "reports": ["view", "export", "print"],
             "customers": ["view"],
             "suppliers": ["view"],
+            "billing": ["view"],
+            "purchases": ["view"],
             "invoices_pdf": ["view", "print"]
+        }
+
+    if role_id_clean == "RECEPTIONIST":
+        return {
+            "dashboard": ["view"],
+            "customers": ["view", "add", "edit"],
+            "doctors": ["view"]
         }
 
     if role_id_clean == "REPORTS_VIEWER":
@@ -378,6 +499,7 @@ class ModuleManagementEngine:
     def initialize_tables(db) -> None:
         """Ensures all security and module tables exist with default seeds."""
         with db._lock:
+            changed = False
             tables = db._data.setdefault('tables', {})
             for t in [
                 'application_modules',
@@ -389,6 +511,7 @@ class ModuleManagementEngine:
             ]:
                 if t not in tables:
                     tables[t] = []
+                    changed = True
 
             # 1. Seed default modules if empty
             if not tables['application_modules']:
@@ -409,6 +532,7 @@ class ModuleManagementEngine:
                         lastStatusChangeReason="Initial System Provisioning"
                     )
                     tables['application_modules'].append(m.to_dict())
+                changed = True
 
             # 2. Seed default roles if empty
             if not tables['roles']:
@@ -423,6 +547,7 @@ class ModuleManagementEngine:
                         updatedAt=now
                     )
                     tables['roles'].append(r.to_dict())
+                changed = True
 
             # 3. Seed default role permissions if empty
             if not tables['role_permissions']:
@@ -438,8 +563,10 @@ class ModuleManagementEngine:
                             updatedAt=now
                         )
                         tables['role_permissions'].append(rp.to_dict())
+                changed = True
 
-            db.save()
+            if changed:
+                db.save()
 
     @staticmethod
     def get_all_modules(db) -> List[ApplicationModule]:
@@ -624,8 +751,163 @@ class ModuleManagementEngine:
     @staticmethod
     def get_all_roles(db) -> List[Role]:
         with db._lock:
-            raw = db._data.get('tables', {}).get('roles', [])
+            tables = db._data.setdefault('tables', {})
+            raw = tables.setdefault('roles', [])
+            existing_ids = {d.get('id', '').upper() for d in raw}
+            now = get_iso_now()
+            modified = False
+
+            for r_def in DEFAULT_ROLES:
+                rid = r_def["id"].upper()
+                if rid not in existing_ids:
+                    r = Role(
+                        id=r_def["id"],
+                        name=r_def["name"],
+                        code=r_def.get("code") or r_def["id"],
+                        description=r_def["description"],
+                        department=r_def.get("department", ""),
+                        category=r_def.get("category", ""),
+                        status=r_def.get("status", "ACTIVE"),
+                        isBuiltIn=r_def["isBuiltIn"],
+                        createdBy="SYSTEM",
+                        createdAt=now,
+                        updatedAt=now
+                    )
+                    raw.append(r.to_dict())
+                    existing_ids.add(rid)
+                    modified = True
+
+                    # Also seed default permissions for this new role
+                    rp_table = tables.setdefault('role_permissions', [])
+                    perms = get_default_role_permissions(rid)
+                    for mid, acts in perms.items():
+                        rp = RolePermission(
+                            roleId=rid,
+                            moduleId=mid,
+                            actions=acts,
+                            updatedAt=now
+                        )
+                        rp_table.append(rp.to_dict())
+
+            if modified:
+                db.save()
+
             return [Role.from_dict(d) for d in raw]
+
+    @staticmethod
+    def get_role_staff_count(db, role_id: str) -> int:
+        role_id_clean = role_id.upper().strip()
+        with db._lock:
+            users = db._data.get('tables', {}).get('users', [])
+            count = 0
+            for u in users:
+                u_role = (u.get('role') or '').upper().strip()
+                if u_role == role_id_clean:
+                    count += 1
+            return count
+
+    @staticmethod
+    def delete_role(db, role_id: str, changed_by: str = "ADMIN") -> Tuple[bool, str]:
+        role_id_clean = role_id.upper().strip()
+        built_in_ids = {r["id"].upper() for r in DEFAULT_ROLES}
+        if role_id_clean in built_in_ids:
+            return False, f"Role '{role_id}' is a protected system role and cannot be deleted."
+
+        staff_count = ModuleManagementEngine.get_role_staff_count(db, role_id_clean)
+        if staff_count > 0:
+            return False, f"Cannot delete role '{role_id}' because it is assigned to {staff_count} staff member(s). Reassign them first."
+
+        with db._lock:
+            tables = db._data.setdefault('tables', {})
+            roles = tables.get('roles', [])
+            target = next((r for r in roles if r.get('id', '').upper() == role_id_clean), None)
+            if not target:
+                return False, f"Role '{role_id}' not found."
+
+            tables['roles'] = [r for r in roles if r.get('id', '').upper() != role_id_clean]
+            # Remove permissions
+            rp = tables.get('role_permissions', [])
+            tables['role_permissions'] = [p for p in rp if p.get('roleId', '').upper() != role_id_clean]
+            db.save()
+
+            ModuleManagementEngine.log_audit(
+                db=db,
+                user_id=changed_by,
+                username=changed_by,
+                action="DELETE_ROLE",
+                module_id="SYSTEM",
+                previous_value=role_id_clean,
+                reason=f"Custom role '{target.get('name')}' deleted"
+            )
+
+            return True, f"Role '{target.get('name')}' deleted successfully."
+
+    @staticmethod
+    def duplicate_role(db, source_role_id: str, new_name: str, new_code: str, new_description: str, changed_by: str = "ADMIN") -> Tuple[Optional[Role], str]:
+        source_clean = source_role_id.upper().strip()
+        new_code_clean = (new_code or new_name).strip().upper().replace(" ", "_")
+        new_name_clean = new_name.strip()
+
+        if not new_name_clean:
+            return None, "Role name is required."
+        if not new_code_clean:
+            return None, "Role code is required."
+
+        with db._lock:
+            tables = db._data.setdefault('tables', {})
+            roles = tables.setdefault('roles', [])
+
+            for r in roles:
+                if r.get('id', '').upper() == new_code_clean or r.get('code', '').upper() == new_code_clean:
+                    return None, f"Role code '{new_code_clean}' already exists."
+                if r.get('name', '').lower() == new_name_clean.lower():
+                    return None, f"Role name '{new_name_clean}' already exists."
+
+            source_role = next((r for r in roles if r.get('id', '').upper() == source_clean), None)
+            dept = source_role.get('department', '') if source_role else ''
+            cat = source_role.get('category', 'Custom') if source_role else 'Custom'
+
+            now = get_iso_now()
+            new_role = Role(
+                id=new_code_clean,
+                name=new_name_clean,
+                code=new_code_clean,
+                description=new_description.strip() or f"Custom role duplicated from {source_clean}",
+                department=dept,
+                category=cat,
+                status='ACTIVE',
+                isBuiltIn=False,
+                createdBy=changed_by,
+                createdAt=now,
+                updatedAt=now
+            )
+            roles.append(new_role.to_dict())
+
+            # Copy permissions
+            source_perms = ModuleManagementEngine.get_role_permissions(db, source_clean)
+            rp_table = tables.setdefault('role_permissions', [])
+            for mid, acts in source_perms.items():
+                rp = RolePermission(
+                    roleId=new_code_clean,
+                    moduleId=mid,
+                    actions=list(acts),
+                    updatedAt=now
+                )
+                rp_table.append(rp.to_dict())
+
+            db.save()
+
+            ModuleManagementEngine.log_audit(
+                db=db,
+                user_id=changed_by,
+                username=changed_by,
+                action="DUPLICATE_ROLE",
+                module_id="SYSTEM",
+                new_value=new_code_clean,
+                reason=f"Role '{new_name_clean}' created by duplicating '{source_clean}'"
+            )
+
+            return new_role, "Role duplicated successfully."
 
     @staticmethod
     def get_role_permissions(db, role_id: str) -> Dict[str, List[str]]:
@@ -870,6 +1152,7 @@ class ModuleManagementEngine:
         Used by the frontend to dynamically render accessible menus, buttons, and views.
         """
         all_modules = ModuleManagementEngine.get_all_modules(db)
+        user_overrides = ModuleManagementEngine.get_user_overrides(db, user_id) if user_id else []
         effective = {}
 
         for m in all_modules:
@@ -886,6 +1169,12 @@ class ModuleManagementEngine:
                 )
                 module_perms[act] = allowed
 
+            # Collect granular overrides (e.g. view_menu, open_window, view_report, menu:*, window:*, report:*)
+            resource_overrides = {}
+            for ovr in user_overrides:
+                if ovr.moduleId == mid:
+                    resource_overrides[ovr.action] = (ovr.effect or "ALLOW").upper() == "ALLOW"
+
             effective[mid] = {
                 "id": mid,
                 "name": m.name,
@@ -893,7 +1182,8 @@ class ModuleManagementEngine:
                 "icon": m.icon,
                 "isEnabled": m.isEnabled,
                 "canAccess": module_perms.get('view', False),
-                "actions": module_perms
+                "actions": module_perms,
+                "resourceOverrides": resource_overrides
             }
 
         return effective

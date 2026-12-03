@@ -9,7 +9,9 @@ import {
   Building2,
   ShieldCheck
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function SupplierExportModal({
@@ -40,7 +42,7 @@ export default function SupplierExportModal({
 
   if (!isOpen) return null;
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     posSound.playClick();
     setDownloading(true);
 
@@ -58,19 +60,15 @@ export default function SupplierExportModal({
     }
 
     const downloadUrl = `/api/suppliers/export/${format}?${params.toString()}`;
-
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.setAttribute('download', '');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setTimeout(() => {
-      setDownloading(false);
+    try {
+      await api.downloadFile(downloadUrl, `suppliers_export.${format}`);
       posSound.playSuccess();
       onClose();
-    }, 1200);
+    } catch (err) {
+      alert('Export failed: ' + err.message);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -94,7 +92,9 @@ export default function SupplierExportModal({
                 <Download className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Export Supplier Directory</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.EXPORT_SUPPLIERS, 'Export Suppliers')}
+                </h3>
                 <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                   Generate verified vendor rosters in Excel (.xlsx), CSV, PDF, or JSON
                 </p>

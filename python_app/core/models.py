@@ -55,6 +55,7 @@ class Medicine:
     createdAt: str = ''
     updatedAt: str = ''
     totalStock: int = 0
+    customFields: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Medicine':
@@ -89,7 +90,8 @@ class Medicine:
             status=data.get('status') or 'ACTIVE',
             createdAt=data.get('createdAt') or '',
             updatedAt=data.get('updatedAt') or '',
-            totalStock=int(data.get('totalStock') or 0)
+            totalStock=int(data.get('totalStock') or 0),
+            customFields=dict(data.get('customFields') or data.get('custom_fields') or {})
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -123,7 +125,9 @@ class Medicine:
             'supplierId': self.supplierId,
             'status': self.status,
             'createdAt': self.createdAt,
-            'updatedAt': self.updatedAt
+            'updatedAt': self.updatedAt,
+            'customFields': getattr(self, 'customFields', {}) or {},
+            'custom_fields': getattr(self, 'customFields', {}) or {}
         }
 
 @dataclass
@@ -556,6 +560,7 @@ class Customer:
     registeredBy: str = 'System Administrator'
     createdAt: str = ''
     updatedAt: str = ''
+    customFields: Dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Customer':
@@ -642,7 +647,8 @@ class Customer:
             status=data.get('status') or 'ACTIVE',
             registeredBy=data.get('registeredBy') or 'System Administrator',
             createdAt=data.get('createdAt') or '',
-            updatedAt=data.get('updatedAt') or ''
+            updatedAt=data.get('updatedAt') or '',
+            customFields=dict(data.get('customFields') or data.get('custom_fields') or {})
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -700,7 +706,9 @@ class Customer:
             'status': self.status,
             'registeredBy': self.registeredBy,
             'createdAt': self.createdAt,
-            'updatedAt': self.updatedAt
+            'updatedAt': self.updatedAt,
+            'customFields': getattr(self, 'customFields', {}) or {},
+            'custom_fields': getattr(self, 'customFields', {}) or {}
         }
 
 @dataclass
@@ -1967,31 +1975,107 @@ class Settings:
 @dataclass
 class User:
     id: str = ''
+    staffId: str = ''
+    employeeId: str = ''
     username: str = ''
+    firstName: str = ''
+    middleName: str = ''
+    lastName: str = ''
     fullName: str = ''
-    role: str = 'CASHIER'
+    gender: str = ''
+    dateOfBirth: str = ''
+    mobile: str = ''
+    alternateMobile: str = ''
     phone: str = ''
     email: str = ''
+    residentialAddress: str = ''
+    city: str = ''
+    state: str = ''
+    country: str = 'India'
+    pinCode: str = ''
+    profilePhoto: str = ''
+    department: str = ''
+    designation: str = ''
+    joiningDate: str = ''
+    employmentType: str = 'Full Time'  # Full Time, Part Time, Contract, Temporary
+    employmentStatus: str = 'Active'   # Active, Inactive, Suspended, Resigned, Terminated
+    reportingManager: str = ''
+    branch: str = ''
+    employeeNotes: str = ''
+    role: str = 'CASHIER'
+    accountStatus: str = 'Active'      # Active, Inactive, Suspended
+    accountExpiryDate: str = ''
+    passwordChangeRequired: bool = False
     passwordHash: str = ''
     passwordSalt: str = ''
     isActive: bool = True
     failedLoginAttempts: int = 0
+    lastLogin: str = ''
+    lastActivity: str = ''
+    createdBy: str = ''
+    updatedBy: str = ''
     createdAt: str = ''
     updatedAt: str = ''
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'User':
+        first = data.get('firstName') or ''
+        middle = data.get('middleName') or ''
+        last = data.get('lastName') or ''
+        full = data.get('fullName') or ''
+        if not full and (first or last):
+            parts = [p for p in [first, middle, last] if p]
+            full = ' '.join(parts)
+
+        phone_val = data.get('mobile') or data.get('phone') or ''
+        emp_status = data.get('employmentStatus') or ('Active' if str(data.get('isActive', 'true')).lower() in ['true', '1'] else 'Inactive')
+        acc_status = data.get('accountStatus') or ('Active' if str(data.get('isActive', 'true')).lower() in ['true', '1'] else 'Inactive')
+        
+        is_active_bool = str(data.get('isActive', 'true')).lower() in ['true', '1']
+        if acc_status != 'Active' or emp_status in ['Inactive', 'Suspended', 'Resigned', 'Terminated']:
+            is_active_bool = False
+
         return cls(
             id=data.get('_id') or data.get('id') or '',
-            username=data.get('username') or '',
-            fullName=data.get('fullName') or '',
-            role=data.get('role') or 'CASHIER',
-            phone=data.get('phone') or '',
+            staffId=data.get('staffId') or '',
+            employeeId=data.get('employeeId') or '',
+            username=data.get('username') or data.get('email') or '',
+            firstName=first,
+            middleName=middle,
+            lastName=last,
+            fullName=full or data.get('username') or '',
+            gender=data.get('gender') or '',
+            dateOfBirth=data.get('dateOfBirth') or '',
+            mobile=phone_val,
+            alternateMobile=data.get('alternateMobile') or '',
+            phone=phone_val,
             email=data.get('email') or '',
+            residentialAddress=data.get('residentialAddress') or data.get('address') or '',
+            city=data.get('city') or '',
+            state=data.get('state') or '',
+            country=data.get('country') or 'India',
+            pinCode=data.get('pinCode') or '',
+            profilePhoto=data.get('profilePhoto') or '',
+            department=data.get('department') or '',
+            designation=data.get('designation') or '',
+            joiningDate=data.get('joiningDate') or '',
+            employmentType=data.get('employmentType') or 'Full Time',
+            employmentStatus=emp_status,
+            reportingManager=data.get('reportingManager') or '',
+            branch=data.get('branch') or '',
+            employeeNotes=data.get('employeeNotes') or data.get('notes') or '',
+            role=data.get('role') or 'CASHIER',
+            accountStatus=acc_status,
+            accountExpiryDate=data.get('accountExpiryDate') or '',
+            passwordChangeRequired=bool(data.get('passwordChangeRequired', False)),
             passwordHash=data.get('passwordHash') or '',
             passwordSalt=data.get('passwordSalt') or '',
-            isActive=str(data.get('isActive', 'true')).lower() in ['true', '1'],
+            isActive=is_active_bool,
             failedLoginAttempts=int(data.get('failedLoginAttempts') or 0),
+            lastLogin=data.get('lastLogin') or '',
+            lastActivity=data.get('lastActivity') or '',
+            createdBy=data.get('createdBy') or '',
+            updatedBy=data.get('updatedBy') or '',
             createdAt=data.get('createdAt') or '',
             updatedAt=data.get('updatedAt') or ''
         )
@@ -1999,15 +2083,46 @@ class User:
     def to_dict(self) -> Dict[str, Any]:
         return {
             '_id': self.id,
+            'id': self.id,
+            'staffId': self.staffId,
+            'employeeId': self.employeeId,
             'username': self.username,
+            'firstName': self.firstName,
+            'middleName': self.middleName,
+            'lastName': self.lastName,
             'fullName': self.fullName,
-            'role': self.role,
-            'phone': self.phone,
+            'gender': self.gender,
+            'dateOfBirth': self.dateOfBirth,
+            'mobile': self.mobile,
+            'alternateMobile': self.alternateMobile,
+            'phone': self.phone or self.mobile,
             'email': self.email,
+            'residentialAddress': self.residentialAddress,
+            'city': self.city,
+            'state': self.state,
+            'country': self.country,
+            'pinCode': self.pinCode,
+            'profilePhoto': self.profilePhoto,
+            'department': self.department,
+            'designation': self.designation,
+            'joiningDate': self.joiningDate,
+            'employmentType': self.employmentType,
+            'employmentStatus': self.employmentStatus,
+            'reportingManager': self.reportingManager,
+            'branch': self.branch,
+            'employeeNotes': self.employeeNotes,
+            'role': self.role,
+            'accountStatus': self.accountStatus,
+            'accountExpiryDate': self.accountExpiryDate,
+            'passwordChangeRequired': self.passwordChangeRequired,
             'passwordHash': self.passwordHash,
             'passwordSalt': self.passwordSalt,
             'isActive': 'true' if self.isActive else 'false',
             'failedLoginAttempts': str(self.failedLoginAttempts),
+            'lastLogin': self.lastLogin,
+            'lastActivity': self.lastActivity,
+            'createdBy': self.createdBy,
+            'updatedBy': self.updatedBy,
             'createdAt': self.createdAt,
             'updatedAt': self.updatedAt
         }
@@ -2065,18 +2180,29 @@ class ApplicationModule:
 class Role:
     id: str = ''
     name: str = ''
+    code: str = ''
     description: str = ''
+    department: str = ''
+    category: str = ''
+    status: str = 'ACTIVE'
     isBuiltIn: bool = False
+    createdBy: str = 'SYSTEM'
     createdAt: str = ''
     updatedAt: str = ''
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Role':
+        r_id = data.get('id') or data.get('_id') or ''
         return cls(
-            id=data.get('id') or data.get('_id') or '',
+            id=r_id,
             name=data.get('name') or '',
+            code=data.get('code') or r_id,
             description=data.get('description') or '',
+            department=data.get('department') or '',
+            category=data.get('category') or '',
+            status=data.get('status') or 'ACTIVE',
             isBuiltIn=bool(data.get('isBuiltIn', False)),
+            createdBy=data.get('createdBy') or 'SYSTEM',
             createdAt=data.get('createdAt') or '',
             updatedAt=data.get('updatedAt') or ''
         )
@@ -2086,8 +2212,13 @@ class Role:
             'id': self.id,
             '_id': self.id,
             'name': self.name,
+            'code': self.code or self.id,
             'description': self.description,
+            'department': self.department,
+            'category': self.category,
+            'status': self.status,
             'isBuiltIn': self.isBuiltIn,
+            'createdBy': self.createdBy,
             'createdAt': self.createdAt,
             'updatedAt': self.updatedAt
         }
@@ -2198,4 +2329,410 @@ class AuthorizationAuditLog:
             'reason': self.reason,
             'ipAddress': self.ipAddress
         }
+
+
+# ============================================================================
+# Dynamic Form Builder, Submodules & Field-Level Access Control Models
+# ============================================================================
+
+@dataclass
+class SubmoduleDefinition:
+    id: str = ''
+    moduleId: str = ''
+    code: str = ''
+    name: str = ''
+    description: str = ''
+    isEnabled: bool = True
+    displayOrder: int = 0
+    isSystemCritical: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'SubmoduleDefinition':
+        return cls(
+            id=data.get('id') or f"{data.get('moduleId')}.{data.get('code')}",
+            moduleId=data.get('moduleId') or '',
+            code=data.get('code') or '',
+            name=data.get('name') or '',
+            description=data.get('description') or '',
+            isEnabled=data.get('isEnabled', True) is not False,
+            displayOrder=int(data.get('displayOrder') or 0),
+            isSystemCritical=bool(data.get('isSystemCritical', False))
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id or f"{self.moduleId}.{self.code}",
+            '_id': self.id or f"{self.moduleId}.{self.code}",
+            'moduleId': self.moduleId,
+            'code': self.code,
+            'name': self.name,
+            'description': self.description,
+            'isEnabled': self.isEnabled,
+            'displayOrder': self.displayOrder,
+            'isSystemCritical': self.isSystemCritical
+        }
+
+
+@dataclass
+class RoleSubmoduleAccess:
+    id: str = ''
+    roleId: str = ''
+    moduleId: str = ''
+    submoduleCode: str = ''
+    isAllowed: bool = True
+    updatedAt: str = ''
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'RoleSubmoduleAccess':
+        return cls(
+            id=data.get('id') or f"{data.get('roleId')}_{data.get('moduleId')}_{data.get('submoduleCode')}",
+            roleId=(data.get('roleId') or '').upper().strip(),
+            moduleId=data.get('moduleId') or '',
+            submoduleCode=data.get('submoduleCode') or '',
+            isAllowed=data.get('isAllowed', True) is not False,
+            updatedAt=data.get('updatedAt') or ''
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id or f"{self.roleId}_{self.moduleId}_{self.submoduleCode}",
+            'roleId': self.roleId,
+            'moduleId': self.moduleId,
+            'submoduleCode': self.submoduleCode,
+            'isAllowed': self.isAllowed,
+            'updatedAt': self.updatedAt
+        }
+
+
+@dataclass
+class StaffSubmoduleAccess:
+    id: str = ''
+    staffId: str = ''
+    moduleId: str = ''
+    submoduleCode: str = ''
+    effect: str = 'ALLOW'  # 'ALLOW' or 'DENY'
+    reason: str = ''
+    grantedBy: str = ''
+    grantedAt: str = ''
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'StaffSubmoduleAccess':
+        return cls(
+            id=data.get('id') or f"subovr_{data.get('staffId')}_{data.get('submoduleCode')}",
+            staffId=data.get('staffId') or '',
+            moduleId=data.get('moduleId') or '',
+            submoduleCode=data.get('submoduleCode') or '',
+            effect=str(data.get('effect') or 'ALLOW').upper().strip(),
+            reason=data.get('reason') or '',
+            grantedBy=data.get('grantedBy') or '',
+            grantedAt=data.get('grantedAt') or ''
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            'staffId': self.staffId,
+            'moduleId': self.moduleId,
+            'submoduleCode': self.submoduleCode,
+            'effect': self.effect,
+            'reason': self.reason,
+            'grantedBy': self.grantedBy,
+            'grantedAt': self.grantedAt
+        }
+
+
+@dataclass
+class FormDefinition:
+    id: str = ''
+    moduleCode: str = ''
+    formCode: str = ''
+    formName: str = ''
+    description: str = ''
+    version: int = 1
+    isActive: bool = True
+    columns: int = 2
+    createdAt: str = ''
+    updatedAt: str = ''
+    updatedBy: str = ''
+    publishedAt: str = ''
+    publishedBy: str = ''
+    draftSnapshot: Dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'FormDefinition':
+        return cls(
+            id=data.get('id') or data.get('formCode') or '',
+            moduleCode=data.get('moduleCode') or '',
+            formCode=data.get('formCode') or '',
+            formName=data.get('formName') or '',
+            description=data.get('description') or '',
+            version=int(data.get('version') or 1),
+            isActive=data.get('isActive', True) is not False,
+            columns=int(data.get('columns') or 2),
+            createdAt=data.get('createdAt') or '',
+            updatedAt=data.get('updatedAt') or '',
+            updatedBy=data.get('updatedBy') or '',
+            publishedAt=data.get('publishedAt') or '',
+            publishedBy=data.get('publishedBy') or '',
+            draftSnapshot=dict(data.get('draftSnapshot') or {})
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id or self.formCode,
+            '_id': self.id or self.formCode,
+            'moduleCode': self.moduleCode,
+            'formCode': self.formCode,
+            'formName': self.formName,
+            'description': self.description,
+            'version': self.version,
+            'isActive': self.isActive,
+            'columns': self.columns,
+            'createdAt': self.createdAt,
+            'updatedAt': self.updatedAt,
+            'updatedBy': self.updatedBy,
+            'publishedAt': self.publishedAt,
+            'publishedBy': self.publishedBy,
+            'draftSnapshot': self.draftSnapshot
+        }
+
+
+@dataclass
+class FormSection:
+    id: str = ''
+    formId: str = ''
+    sectionCode: str = ''
+    sectionName: str = ''
+    description: str = ''
+    displayOrder: int = 0
+    isCustom: bool = False
+    isActive: bool = True
+    isCollapsible: bool = True
+    columns: int = 2
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'FormSection':
+        return cls(
+            id=data.get('id') or f"{data.get('formId')}_{data.get('sectionCode')}",
+            formId=data.get('formId') or '',
+            sectionCode=data.get('sectionCode') or '',
+            sectionName=data.get('sectionName') or '',
+            description=data.get('description') or '',
+            displayOrder=int(data.get('displayOrder') or 0),
+            isCustom=bool(data.get('isCustom', False)),
+            isActive=data.get('isActive', True) is not False,
+            isCollapsible=data.get('isCollapsible', True) is not False,
+            columns=int(data.get('columns') or 2)
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            '_id': self.id,
+            'formId': self.formId,
+            'sectionCode': self.sectionCode,
+            'sectionName': self.sectionName,
+            'description': self.description,
+            'displayOrder': self.displayOrder,
+            'isCustom': self.isCustom,
+            'isActive': self.isActive,
+            'isCollapsible': self.isCollapsible,
+            'columns': self.columns
+        }
+
+
+@dataclass
+class FormField:
+    id: str = ''
+    formId: str = ''
+    sectionId: str = ''
+    fieldKey: str = ''
+    fieldLabel: str = ''
+    fieldType: str = 'short_text'
+    description: str = ''
+    placeholder: str = ''
+    defaultValue: Any = None
+    helpText: str = ''
+    isRequired: bool = False
+    isVisible: bool = True
+    isReadOnly: bool = False
+    isRestricted: bool = False
+    isCustom: bool = False
+    isActive: bool = True
+    isLocked: bool = False
+    isPrimaryKey: bool = False
+    isSystemCritical: bool = False
+    lockReason: str = ''
+    isInLayout: bool = True
+    displayOrder: int = 0
+    columnWidth: str = 'half'  # 'full', 'half', 'third'
+    options: List[Dict[str, Any]] = field(default_factory=list)
+    validationRules: Dict[str, Any] = field(default_factory=dict)
+    rolesAllowed: List[str] = field(default_factory=list)
+    staffAllowed: List[str] = field(default_factory=list)
+    isSearchable: bool = True
+    isFilterable: bool = True
+    isExportable: bool = True
+    isReportable: bool = False
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'FormField':
+        return cls(
+            id=data.get('id') or f"{data.get('formId')}_{data.get('fieldKey')}",
+            formId=data.get('formId') or '',
+            sectionId=data.get('sectionId') or '',
+            fieldKey=data.get('fieldKey') or '',
+            fieldLabel=data.get('fieldLabel') or '',
+            fieldType=data.get('fieldType') or 'short_text',
+            description=data.get('description') or '',
+            placeholder=data.get('placeholder') or '',
+            defaultValue=data.get('defaultValue'),
+            helpText=data.get('helpText') or '',
+            isRequired=bool(data.get('isRequired', False)),
+            isVisible=data.get('isVisible', True) is not False,
+            isReadOnly=bool(data.get('isReadOnly', False)),
+            isRestricted=bool(data.get('isRestricted', False)),
+            isCustom=bool(data.get('isCustom', False)),
+            isActive=data.get('isActive', True) is not False,
+            isLocked=bool(data.get('isLocked', False)),
+            isPrimaryKey=bool(data.get('isPrimaryKey', False)),
+            isSystemCritical=bool(data.get('isSystemCritical', False)),
+            lockReason=data.get('lockReason') or '',
+            isInLayout=data.get('isInLayout', True) is not False,
+            displayOrder=int(data.get('displayOrder') or 0),
+            columnWidth=data.get('columnWidth') or 'half',
+            options=list(data.get('options') or []),
+            validationRules=dict(data.get('validationRules') or {}),
+            rolesAllowed=list(data.get('rolesAllowed') or []),
+            staffAllowed=list(data.get('staffAllowed') or []),
+            isSearchable=data.get('isSearchable', True) is not False,
+            isFilterable=data.get('isFilterable', True) is not False,
+            isExportable=data.get('isExportable', True) is not False,
+            isReportable=bool(data.get('isReportable', False))
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            '_id': self.id,
+            'formId': self.formId,
+            'sectionId': self.sectionId,
+            'fieldKey': self.fieldKey,
+            'fieldLabel': self.fieldLabel,
+            'fieldType': self.fieldType,
+            'description': self.description,
+            'placeholder': self.placeholder,
+            'defaultValue': self.defaultValue,
+            'helpText': self.helpText,
+            'isRequired': self.isRequired,
+            'isVisible': self.isVisible,
+            'isReadOnly': self.isReadOnly,
+            'isRestricted': self.isRestricted,
+            'isCustom': self.isCustom,
+            'isActive': self.isActive,
+            'isLocked': self.isLocked,
+            'isPrimaryKey': self.isPrimaryKey,
+            'isSystemCritical': self.isSystemCritical,
+            'lockReason': self.lockReason,
+            'isInLayout': self.isInLayout,
+            'displayOrder': self.displayOrder,
+            'columnWidth': self.columnWidth,
+            'options': self.options,
+            'validationRules': self.validationRules,
+            'rolesAllowed': self.rolesAllowed,
+            'staffAllowed': self.staffAllowed,
+            'isSearchable': self.isSearchable,
+            'isFilterable': self.isFilterable,
+            'isExportable': self.isExportable,
+            'isReportable': self.isReportable
+        }
+
+
+@dataclass
+class FieldPermission:
+    id: str = ''
+    formId: str = ''
+    fieldKey: str = ''
+    roleId: Optional[str] = None
+    staffId: Optional[str] = None
+    canView: bool = True
+    canAdd: bool = True
+    canEdit: bool = True
+    canExport: bool = True
+    isRestricted: bool = False
+    isRequired: bool = False
+    updatedBy: str = ''
+    updatedAt: str = ''
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'FieldPermission':
+        target = data.get('staffId') or (data.get('roleId') or '').upper().strip()
+        fid = data.get('id') or f"fldperm_{data.get('formId')}_{data.get('fieldKey')}_{target}"
+        return cls(
+            id=fid,
+            formId=data.get('formId') or '',
+            fieldKey=data.get('fieldKey') or '',
+            roleId=(data.get('roleId') or '').upper().strip() if data.get('roleId') else None,
+            staffId=data.get('staffId') or None,
+            canView=data.get('canView', True) is not False,
+            canAdd=data.get('canAdd', True) is not False,
+            canEdit=data.get('canEdit', True) is not False,
+            canExport=data.get('canExport', True) is not False,
+            isRestricted=bool(data.get('isRestricted', False)),
+            isRequired=bool(data.get('isRequired', False)),
+            updatedBy=data.get('updatedBy') or '',
+            updatedAt=data.get('updatedAt') or ''
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            'formId': self.formId,
+            'fieldKey': self.fieldKey,
+            'roleId': self.roleId,
+            'staffId': self.staffId,
+            'canView': self.canView,
+            'canAdd': self.canAdd,
+            'canEdit': self.canEdit,
+            'canExport': self.canExport,
+            'isRestricted': self.isRestricted,
+            'isRequired': self.isRequired,
+            'updatedBy': self.updatedBy,
+            'updatedAt': self.updatedAt
+        }
+
+
+@dataclass
+class FormConfigurationHistory:
+    id: str = ''
+    formId: str = ''
+    version: int = 1
+    snapshot: Dict[str, Any] = field(default_factory=dict)
+    changedBy: str = ''
+    changedAt: str = ''
+    changeSummary: str = ''
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'FormConfigurationHistory':
+        return cls(
+            id=data.get('id') or '',
+            formId=data.get('formId') or '',
+            version=int(data.get('version') or 1),
+            snapshot=dict(data.get('snapshot') or {}),
+            changedBy=data.get('changedBy') or '',
+            changedAt=data.get('changedAt') or '',
+            changeSummary=data.get('changeSummary') or ''
+        )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'id': self.id,
+            'formId': self.formId,
+            'version': self.version,
+            'snapshot': self.snapshot,
+            'changedBy': self.changedBy,
+            'changedAt': self.changedAt,
+            'changeSummary': self.changeSummary
+        }
+
 

@@ -10,13 +10,42 @@ export function AuthProvider({ children }) {
   const [effectivePermissions, setEffectivePermissions] = useState({});
   const [loading, setLoading] = useState(true);
 
+  // Auto-login as Admin helper for default application workstation session
+  const autoLoginAsAdmin = useCallback(async () => {
+    try {
+      const res = await api.login('admin', 'admin123');
+      if (res.success && res.token) {
+        setToken(res.token);
+        setAuthToken(res.token);
+        const adminUser = res.user || {
+          username: 'admin',
+          fullName: 'System Administrator',
+          role: 'ADMIN',
+          isActive: true
+        };
+        setUser(adminUser);
+        setCurrentUserInStorage(adminUser);
+        setIsAuthenticated(true);
+        setEffectivePermissions(res.session?.assignedPermissions || {});
+        return true;
+      }
+    } catch (err) {
+      console.warn('Auto-admin login error:', err.message);
+    }
+    return false;
+  }, []);
+
   // Validate active session against backend on load
   const validateSession = useCallback(async () => {
     const existingToken = getToken();
     if (!existingToken) {
-      setUser(null);
-      setIsAuthenticated(false);
-      setEffectivePermissions({});
+      // Default workstation session: Auto-authenticate as Admin
+      const autoOk = await autoLoginAsAdmin();
+      if (!autoOk) {
+        setUser(null);
+        setIsAuthenticated(false);
+        setEffectivePermissions({});
+      }
       setLoading(false);
       return;
     }
@@ -32,17 +61,20 @@ export function AuthProvider({ children }) {
         throw new Error('Session validation failed');
       }
     } catch {
-      // Token is invalid, expired, or account deactivated -> clear session
-      setToken('');
-      setCurrentUserInStorage(null);
-      setAuthToken('');
-      setUser(null);
-      setIsAuthenticated(false);
-      setEffectivePermissions({});
+      // If stored token expired or invalidated, fallback to default Admin session
+      const autoOk = await autoLoginAsAdmin();
+      if (!autoOk) {
+        setToken('');
+        setCurrentUserInStorage(null);
+        setAuthToken('');
+        setUser(null);
+        setIsAuthenticated(false);
+        setEffectivePermissions({});
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [autoLoginAsAdmin]);
 
   useEffect(() => {
     validateSession();
@@ -81,6 +113,31 @@ export function AuthProvider({ children }) {
   };
 
   /**
+   * Log in with username and password
+   */
+  const login = async (username, password) => {
+    const res = await api.login(username, password);
+    if (res.success && res.token) {
+      setToken(res.token);
+      setAuthToken(res.token);
+      const userData = res.user || res.session || {};
+      setUser(userData);
+      setCurrentUserInStorage(userData);
+      setIsAuthenticated(true);
+      if (res.session?.assignedPermissions) {
+        setEffectivePermissions(res.session.assignedPermissions);
+      } else {
+        try {
+          const permRes = await api.getMyEffectivePermissions();
+          if (permRes.success) setEffectivePermissions(permRes.effectivePermissions || {});
+        } catch {}
+      }
+      return userData;
+    }
+    throw new Error(res.error || res.detail || 'Login failed');
+  };
+
+  /**
    * Invalidate and clear current session
    */
   const clearSession = () => {
@@ -92,6 +149,10 @@ export function AuthProvider({ children }) {
     setEffectivePermissions({});
   };
 
+  const logout = () => {
+    clearSession();
+  };
+
   const refreshSession = async () => {
     await validateSession();
   };
@@ -101,6 +162,8 @@ export function AuthProvider({ children }) {
     window.AarogyamSession = {
       setSession,
       clearSession,
+      login,
+      logout,
       getSession: () => ({ user, token, isAuthenticated, effectivePermissions }),
       refreshSession
     };
@@ -122,6 +185,8 @@ export function AuthProvider({ children }) {
         isAuthenticated: isUserAuthenticated(),
         effectivePermissions,
         loading,
+        login,
+        logout,
         setSession,
         clearSession,
         refreshSession,

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function PurchaseImportModal({
@@ -103,7 +104,9 @@ export default function PurchaseImportModal({
               <Upload className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold">Import Purchase Bills & Stock Inward</h2>
+              <h2 className="text-base font-bold">
+                {getWindowTitle(WINDOW_IDS.IMPORT_PURCHASES, 'Import Purchases')}
+              </h2>
               <p className="text-xs text-slate-300">
                 Batch import distributor invoices from Excel (.xlsx), CSV, or JSON
               </p>
@@ -178,27 +181,30 @@ export default function PurchaseImportModal({
                 Pre-formatted columns including Supplier Name, Invoice Number, Batch Number, and GST Rates:
               </p>
               <div className="flex items-center gap-2 pt-1">
-                <a
-                  href="/api/purchases/templates/xlsx"
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/purchases/templates/xlsx', 'purchase_import_template.xlsx').catch((err) => alert(err.message || 'Failed to download template'))}
                   className="px-3 py-1.5 bg-white border border-slate-200 hover:border-slate-300 rounded-xl font-bold text-xs text-slate-700 flex items-center gap-1.5 shadow-xs transition"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Excel Template (.xlsx)</span>
-                </a>
-                <a
-                  href="/api/purchases/templates/csv"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/purchases/templates/csv', 'purchase_import_template.csv').catch((err) => alert(err.message || 'Failed to download template'))}
                   className="px-3 py-1.5 bg-white border border-slate-200 hover:border-slate-300 rounded-xl font-bold text-xs text-slate-700 flex items-center gap-1.5 shadow-xs transition"
                 >
                   <FileText className="w-3.5 h-3.5 text-blue-600" />
                   <span>CSV Template (.csv)</span>
-                </a>
-                <a
-                  href="/api/purchases/templates/json"
+                </button>
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/purchases/templates/json', 'purchase_import_template.json').catch((err) => alert(err.message || 'Failed to download template'))}
                   className="px-3 py-1.5 bg-white border border-slate-200 hover:border-slate-300 rounded-xl font-bold text-xs text-slate-700 flex items-center gap-1.5 shadow-xs transition"
                 >
                   <FileJson className="w-3.5 h-3.5 text-purple-600" />
                   <span>JSON Template (.json)</span>
-                </a>
+                </button>
               </div>
             </div>
           </div>

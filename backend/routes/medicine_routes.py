@@ -16,9 +16,10 @@ from pydantic import BaseModel
 
 from backend.database_adapter import get_db, medicine_to_dict, batch_to_dict
 from backend.auth import get_current_user_optional
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.models import Medicine, MedicineBatch
 from python_app.core.database import get_iso_now
+from python_app.core.form_builder_engine import FormBuilderEngine
 from python_app.core.medicine_import_export import (
     MedicineImportExportManager,
     STANDARD_CATEGORIES,
@@ -92,7 +93,7 @@ class ImportCommitRequest(BaseModel):
 
 # ── 1. Dashboard Metrics ──
 
-@router.get("/metrics")
+@router.get("/metrics", dependencies=[Depends(require_any_module_access([("medicines", "view"), ("inventory", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_medicine_metrics():
     """Returns dynamic KPI metrics for Medicine Management top summary cards."""
     db = get_db()
@@ -231,6 +232,12 @@ def list_medicines(
     else:
         enriched.sort(key=lambda x: x.get("name", "").lower(), reverse=rev)
 
+    # Granular Field-Level Permissions: sanitize restricted/hidden fields
+    if current_user and isinstance(current_user, dict):
+        u_role = current_user.get("role", "PHARMACIST")
+        u_id = current_user.get("userId")
+        enriched = [FormBuilderEngine.sanitize_record_for_user(db, item, "medicine_form", u_role, u_id) for item in enriched]
+
     return {
         "success": True,
         "count": len(enriched),
@@ -240,7 +247,7 @@ def list_medicines(
 
 # ── 3. Medicine Categories ──
 
-@router.get("/categories")
+@router.get("/categories", dependencies=[Depends(require_any_module_access([("medicines", "view"), ("inventory", "view"), ("billing", "view"), ("purchases", "view")]))])
 def get_categories():
     """Returns combined list of dynamic and standard pharmaceutical categories."""
     db = get_db()
@@ -263,7 +270,7 @@ def get_categories():
         "categories": categories
     }
 
-@router.post("/categories")
+@router.post("/categories", dependencies=[Depends(require_module_access("medicines", "add"))])
 def add_category(cat: CategoryRequest):
     """Registers a new medicine category."""
     name = cat.name.strip()
@@ -284,7 +291,7 @@ def add_category(cat: CategoryRequest):
         db.save()
     return {"success": True, "message": f"Category '{name}' created successfully", "category": name}
 
-@router.delete("/categories/{name}")
+@router.delete("/categories/{name}", dependencies=[Depends(require_module_access("medicines", "delete"))])
 def delete_category(name: str):
     """Removes a custom category."""
     db = get_db()
@@ -297,8 +304,11 @@ def delete_category(name: str):
 
 # ── 4. Medicine Details (Comprehensive Dossier) ──
 
-@router.get("/{id}")
-def get_medicine_by_id(id: str):
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("medicines", "view"), ("inventory", "view"), ("billing", "view"), ("purchases", "view")]))])
+def get_medicine_by_id(
+    id: str,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
+):
     """Returns complete dossier for a medicine: metadata, batches, stock transactions, and sales."""
     db = get_db()
     med = db.get_medicine(id)
@@ -338,10 +348,19 @@ def get_medicine_by_id(id: str):
                 break
     med_sales.sort(key=lambda x: x.get('saleDate', ''), reverse=True)
 
+    med_dict = medicine_to_dict(med)
+    batches_dict = [batch_to_dict(b) for b in batches]
+
+    if current_user and isinstance(current_user, dict):
+        u_role = current_user.get("role", "PHARMACIST")
+        u_id = current_user.get("userId")
+        med_dict = FormBuilderEngine.sanitize_record_for_user(db, med_dict, "medicine_form", u_role, u_id)
+        batches_dict = [FormBuilderEngine.sanitize_record_for_user(db, b, "medicine_form", u_role, u_id) for b in batches_dict]
+
     return {
         "success": True,
-        "medicine": medicine_to_dict(med),
-        "batches": [batch_to_dict(b) for b in batches],
+        "medicine": med_dict,
+        "batches": batches_dict,
         "inventoryLedger": med_txs[:50],
         "salesHistory": med_sales[:30]
     }
@@ -522,7 +541,7 @@ def delete_medicine(id: str, current_user: Dict[str, Any] = Depends(require_modu
 
 # ── 8. Add Batch to Existing Medicine ──
 
-@router.post("/{id}/batches")
+@router.post("/{id}/batches", dependencies=[Depends(require_any_module_access([("medicines", "edit"), ("medicines", "add"), ("inventory", "add")]))])
 def add_batch_to_medicine(id: str, data: BatchCreateRequest):
     """Adds a new batch to an existing catalogued medicine."""
     db = get_db()
@@ -587,7 +606,7 @@ def add_batch_to_medicine(id: str, data: BatchCreateRequest):
 
 # ── 9. Stock Adjustment (Add, Remove/Damage, Return, Audit) ──
 
-@router.post("/stock/adjust")
+@router.post("/stock/adjust", dependencies=[Depends(require_any_module_access([("medicines", "edit"), ("inventory", "edit")]))])
 def adjust_medicine_stock(req: StockAdjustmentRequest):
     """Adjusts batch stock with an audit trail and prevents negative inventory."""
     if req.quantityDelta <= 0:
@@ -662,7 +681,7 @@ def adjust_medicine_stock(req: StockAdjustmentRequest):
 
 # ── 10. Import Template Download (CSV / Excel) ──
 
-@router.get("/import/template")
+@router.get("/import/template", dependencies=[Depends(require_module_access("medicines", "import"))])
 def download_import_template(format: str = "csv"):
     """Downloads official medicine import template in CSV or Excel format."""
     fmt = format.lower()
@@ -684,7 +703,7 @@ def download_import_template(format: str = "csv"):
 
 # ── 11. Import Preview & Validation ──
 
-@router.post("/import/preview")
+@router.post("/import/preview", dependencies=[Depends(require_module_access("medicines", "import"))])
 async def preview_medicine_import(file: UploadFile = File(...)):
     """Uploads and parses CSV or Excel file, returning row-by-row validation results."""
     contents = await file.read()
@@ -710,7 +729,7 @@ async def preview_medicine_import(file: UploadFile = File(...)):
 
 # ── 12. Commit Imported Medicines ──
 
-@router.post("/import/commit")
+@router.post("/import/commit", dependencies=[Depends(require_module_access("medicines", "import"))])
 def commit_medicine_import(req: ImportCommitRequest):
     """Commits validated rows into the database with optional duplicate update."""
     if not req.rows:
@@ -728,7 +747,7 @@ def commit_medicine_import(req: ImportCommitRequest):
 
 # ── 13. Export Medicines (CSV, Excel, PDF) ──
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("medicines", "export"), ("inventory", "export"), ("reports", "export")]))])
 def export_medicines_csv(
     ids: Optional[str] = None,
     category: Optional[str] = None,
@@ -746,7 +765,7 @@ def export_medicines_csv(
         headers={"Content-Disposition": f"attachment; filename=aarogyam_medicines_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"}
     )
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("medicines", "export"), ("inventory", "export"), ("reports", "export")]))])
 def export_medicines_xlsx(
     ids: Optional[str] = None,
     category: Optional[str] = None,
@@ -764,7 +783,7 @@ def export_medicines_xlsx(
         headers={"Content-Disposition": f"attachment; filename=aarogyam_medicines_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"}
     )
 
-@router.get("/export/pdf")
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("medicines", "export"), ("medicines", "print"), ("inventory", "export"), ("reports", "export")]))])
 def export_medicines_pdf(
     ids: Optional[str] = None,
     category: Optional[str] = None,
@@ -794,7 +813,7 @@ def export_medicines_pdf(
 
 # ── 14. Inventory Reports ──
 
-@router.get("/reports/{report_type}")
+@router.get("/reports/{report_type}", dependencies=[Depends(require_any_module_access([("medicines", "view"), ("inventory", "view"), ("reports", "view")]))])
 def get_inventory_report(
     report_type: str,
     format: str = "pdf",

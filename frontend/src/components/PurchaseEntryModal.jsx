@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 const GST_RATES = [0, 5, 12, 18, 28];
@@ -461,7 +462,11 @@ export default function PurchaseEntryModal({
             </div>
             <div>
               <h2 className="text-lg font-black tracking-tight flex items-center gap-2">
-                <span>{purchaseToEdit ? 'Edit Inward Purchase Bill' : 'Create Inward Purchase Entry (GRN)'}</span>
+                <span>
+                  {purchaseToEdit
+                    ? getWindowTitle(WINDOW_IDS.EDIT_PURCHASE, 'Edit Purchase')
+                    : getWindowTitle(WINDOW_IDS.ADD_PURCHASE, 'Add Purchase')}
+                </span>
                 <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
                   status === 'RECEIVED' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                 }`}>

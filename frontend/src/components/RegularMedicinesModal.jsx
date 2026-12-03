@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Bookmark, Plus, Trash2, X, Play, Check } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function RegularMedicinesModal({
@@ -118,7 +119,9 @@ export default function RegularMedicinesModal({
               </div>
               <div>
                 <h3 className="font-extrabold text-base text-white tracking-tight">
-                  {mode === 'save' ? 'Save Regular Medicine Bundle' : 'Load Regular Medicine Bundle'}
+                  {mode === 'save'
+                    ? getWindowTitle(WINDOW_IDS.REGULAR_MEDICINES_SAVE, 'Save Regular Medicine Bundle')
+                    : getWindowTitle(WINDOW_IDS.REGULAR_MEDICINES_LOAD, 'Load Regular Medicine Bundle')}
                 </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   {mode === 'save' ? 'Save current cart as a reusable quick bundle' : 'One-click load saved clinical therapy bundles'}

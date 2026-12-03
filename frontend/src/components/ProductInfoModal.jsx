@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { Pill, X, Search, ShieldCheck, Boxes, Tag, AlertTriangle } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function ProductInfoModal({ isOpen, onClose, initialMedicine }) {
@@ -84,7 +85,9 @@ export default function ProductInfoModal({ isOpen, onClose, initialMedicine }) {
               <Pill className="w-5 h-5 text-emerald-400" />
             </div>
             <div>
-              <h3 className="font-extrabold text-base tracking-tight text-white">Product Formulation Information</h3>
+              <h3 className="font-extrabold text-base tracking-tight text-white">
+                {getWindowTitle(WINDOW_IDS.PRODUCT_INFO, 'Product Formulation Information')}
+              </h3>
               <p className="text-xs text-slate-300 font-medium mt-0.5">
                 Salt formulation, regulatory schedule & batch telemetry
               </p>

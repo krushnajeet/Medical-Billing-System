@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Printer, Download, X, CheckCircle2, QrCode, RotateCcw, Layers, AlertCircle } from 'lucide-react';
 import { api } from '../api';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import { generateQRCodeSVG } from '../utils/qr';
 import GlobalModalPortal from './GlobalModalPortal';
 import FullBillReturnModal from './FullBillReturnModal';
@@ -95,7 +96,9 @@ export default function ThermalReceiptModal({ sale, onClose, onInitiateReturn })
           <div className="shrink-0 p-4 bg-slate-900 text-white flex items-center justify-between no-print">
             <div className="flex items-center gap-2">
               <Printer className="w-5 h-5 text-emerald-400" />
-              <h3 className="font-bold text-sm">Thermal Receipt Preview</h3>
+              <h3 className="font-bold text-sm">
+                {getWindowTitle(WINDOW_IDS.PRINT_BILL, 'Print Bill')}
+              </h3>
             </div>
 
             <div className="flex items-center gap-2">

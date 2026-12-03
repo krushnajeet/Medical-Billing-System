@@ -35,6 +35,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 import MedicineFormModal from '../components/MedicineFormModal';
 import MedicineDetailModal from '../components/MedicineDetailModal';
@@ -44,7 +46,14 @@ import MedicineExportModal from '../components/MedicineExportModal';
 import MedicineCategoriesModal from '../components/MedicineCategoriesModal';
 import MedicineReportsModal from '../components/MedicineReportsModal';
 
-export default function MedicinesPage() {
+export default function MedicinesPage({ initialAction = null, navTs = 0 }) {
+  const { canOpenWindow, hasPermission } = useModules();
+  const canAdd = hasPermission('medicines', 'add');
+  const canEdit = hasPermission('medicines', 'edit');
+  const canDelete = hasPermission('medicines', 'delete');
+  const canImport = hasPermission('medicines', 'import');
+  const canExport = hasPermission('medicines', 'export');
+  const canStockAdjust = canOpenWindow(WINDOW_IDS.STOCK_ADJUSTMENT) || hasPermission('inventory', 'edit');
   const [medicines, setMedicines] = useState([]);
   const [categories, setCategories] = useState([]);
   const [metrics, setMetrics] = useState({
@@ -97,48 +106,95 @@ export default function MedicinesPage() {
   };
 
   const handleOpenAddMedicine = () => {
+    if (!canAdd || !canOpenWindow(WINDOW_IDS.ADD_MEDICINE)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.ADD_MEDICINE, 'Add Medicine')}`);
+      return;
+    }
     posSound.playClick();
     setEditingMedicineId(null);
     setActiveModal('form');
   };
 
   const handleOpenEditMedicine = (med) => {
+    if (!canEdit || !canOpenWindow(WINDOW_IDS.EDIT_MEDICINE)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.EDIT_MEDICINE, 'Edit Medicine')}`);
+      return;
+    }
     posSound.playClick();
     setEditingMedicineId(med.id || med.medicineId);
     setActiveModal('form');
   };
 
   const handleOpenDetailModal = (med) => {
+    if (!canOpenWindow(WINDOW_IDS.MEDICINE_DETAILS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.MEDICINE_DETAILS, 'Medicine Details')}`);
+      return;
+    }
     posSound.playClick();
     setSelectedMedicine(med);
     setActiveModal('detail');
   };
 
   const handleOpenStockAdjust = (med) => {
+    if (!canStockAdjust) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.STOCK_ADJUSTMENT, 'Stock Adjustment')}`);
+      return;
+    }
     posSound.playClick();
     setAdjustingMedicine(med);
     setActiveModal('stock');
   };
 
   const handleOpenImportModal = () => {
+    if (!canImport || !canOpenWindow(WINDOW_IDS.IMPORT_MEDICINES)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.IMPORT_MEDICINES, 'Import Medicines')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('import');
   };
 
   const handleOpenExportModal = () => {
+    if (!canExport || !canOpenWindow(WINDOW_IDS.EXPORT_MEDICINES)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.EXPORT_MEDICINES, 'Export Medicines')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('export');
   };
 
   const handleOpenCategoriesModal = () => {
+    if (!canEdit || !canOpenWindow(WINDOW_IDS.MEDICINE_CATEGORIES)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.MEDICINE_CATEGORIES, 'Medicine Categories')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('categories');
   };
 
   const handleOpenReportsModal = () => {
+    if (!canOpenWindow(WINDOW_IDS.MEDICINE_REPORTS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.MEDICINE_REPORTS, 'Medicine Reports')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('reports');
   };
+
+  useEffect(() => {
+    if (!initialAction || loading) return;
+    if (initialAction === 'add') handleOpenAddMedicine();
+    else if (initialAction === 'import') handleOpenImportModal();
+    else if (initialAction === 'export') handleOpenExportModal();
+  }, [initialAction, navTs]);
 
   // Centralized Shortcuts Registration for Medicines
   useContextShortcuts(
@@ -303,7 +359,7 @@ export default function MedicinesPage() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight leading-tight">
-                Medicine &amp; Inventory Management
+                {getWindowTitle(WINDOW_IDS.MEDICINE_LIST, 'Medicine List')}
               </h1>
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-mono font-bold">
                 {metrics.totalMedicines} Formulations
@@ -316,14 +372,16 @@ export default function MedicinesPage() {
         </div>
 
         {/* Quick Report Link */}
-        <button
-          type="button"
-          onClick={handleOpenReportsModal}
-          className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition shadow-2xs flex items-center gap-1.5 active:scale-95"
-        >
-          <FileText className="w-4 h-4 text-indigo-600" />
-          <span>Inventory Reports</span>
-        </button>
+        {canOpenWindow(WINDOW_IDS.MEDICINE_REPORTS) && (
+          <button
+            type="button"
+            onClick={handleOpenReportsModal}
+            className="px-3.5 py-2 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition shadow-2xs flex items-center gap-1.5 active:scale-95"
+          >
+            <FileText className="w-4 h-4 text-indigo-600" />
+            <span>{getWindowTitle(WINDOW_IDS.MEDICINE_REPORTS, 'Medicine Reports')}</span>
+          </button>
+        )}
       </div>
 
       {/* ── 1. SUMMARY METRICS DASHBOARD CARDS ── */}
@@ -420,57 +478,67 @@ export default function MedicinesPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Button 1: Add Medicine */}
-            <button
-              type="button"
-              onClick={handleOpenAddMedicine}
-              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Medicine</span>
-            </button>
+            {canAdd && canOpenWindow(WINDOW_IDS.ADD_MEDICINE) && (
+              <button
+                type="button"
+                onClick={handleOpenAddMedicine}
+                className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{getWindowTitle(WINDOW_IDS.ADD_MEDICINE, 'Add Medicine')}</span>
+              </button>
+            )}
 
             {/* Button 2: Import Medicines */}
-            <button
-              type="button"
-              onClick={handleOpenImportModal}
-              className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95"
-            >
-              <Upload className="w-4 h-4 text-emerald-600" />
-              <span>Import (Excel/CSV)</span>
-            </button>
+            {canImport && canOpenWindow(WINDOW_IDS.IMPORT_MEDICINES) && (
+              <button
+                type="button"
+                onClick={handleOpenImportModal}
+                className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95"
+              >
+                <Upload className="w-4 h-4 text-emerald-600" />
+                <span>{getWindowTitle(WINDOW_IDS.IMPORT_MEDICINES, 'Import Medicines')}</span>
+              </button>
+            )}
 
             {/* Button 3: Export Medicines */}
-            <button
-              type="button"
-              onClick={handleOpenExportModal}
-              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
-            >
-              <Download className="w-4 h-4 text-emerald-600" />
-              <span>Export (Excel/PDF)</span>
-            </button>
+            {canExport && canOpenWindow(WINDOW_IDS.EXPORT_MEDICINES) && (
+              <button
+                type="button"
+                onClick={handleOpenExportModal}
+                className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+              >
+                <Download className="w-4 h-4 text-emerald-600" />
+                <span>{getWindowTitle(WINDOW_IDS.EXPORT_MEDICINES, 'Export Medicines')}</span>
+              </button>
+            )}
 
             {/* Button 4: Categories */}
-            <button
-              type="button"
-              onClick={handleOpenCategoriesModal}
-              className="px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-            >
-              <Tag className="w-4 h-4 text-blue-600" />
-              <span>Categories</span>
-            </button>
+            {canEdit && canOpenWindow(WINDOW_IDS.MEDICINE_CATEGORIES) && (
+              <button
+                type="button"
+                onClick={handleOpenCategoriesModal}
+                className="px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
+              >
+                <Tag className="w-4 h-4 text-blue-600" />
+                <span>Categories</span>
+              </button>
+            )}
           </div>
 
           {/* Right Group: Refresh & Quick Template */}
           <div className="flex items-center gap-2">
-            <a
-              href={api.medicineXlsxTemplateUrl}
-              download="aarogyam_medicine_template.xlsx"
-              className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
-              title="Download Excel import template"
-            >
-              <Download className="w-3.5 h-3.5 text-slate-400" />
-              <span>Excel Template</span>
-            </a>
+            {canImport && (
+              <button
+                type="button"
+                onClick={() => api.downloadFile(api.medicineXlsxTemplateUrl, 'aarogyam_medicine_template.xlsx').catch((err) => alert(err.message || 'Download failed'))}
+                className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-600 font-semibold text-xs rounded-xl border border-slate-200 transition flex items-center gap-1.5 active:scale-95"
+                title="Download Excel import template"
+              >
+                <Download className="w-3.5 h-3.5 text-slate-400" />
+                <span>Excel Template</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -795,38 +863,46 @@ export default function MedicinesPage() {
                       {/* Actions */}
                       <td className="py-3 px-4 text-center">
                         <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenDetailModal(med)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                            title="View Details Dossier"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditMedicine(med)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
-                            title="Edit Formulation"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenStockAdjust(med)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition"
-                            title="Add or Adjust Stock"
-                          >
-                            <Boxes className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(med)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
-                            title="Remove Medicine"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canOpenWindow(WINDOW_IDS.MEDICINE_DETAILS) && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDetailModal(med)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                              title={getWindowTitle(WINDOW_IDS.MEDICINE_DETAILS, 'Medicine Details')}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canEdit && canOpenWindow(WINDOW_IDS.EDIT_MEDICINE) && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditMedicine(med)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                              title={getWindowTitle(WINDOW_IDS.EDIT_MEDICINE, 'Edit Medicine')}
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canStockAdjust && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenStockAdjust(med)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-indigo-50 transition"
+                              title={getWindowTitle(WINDOW_IDS.STOCK_ADJUSTMENT, 'Stock Adjustment')}
+                            >
+                              <Boxes className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(med)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+                              title="Remove Medicine"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

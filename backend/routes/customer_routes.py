@@ -11,8 +11,10 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 
 from backend.database_adapter import get_db, customer_to_dict, sale_to_dict
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
+from backend.auth import get_current_user_optional
 from python_app.core.models import Customer
+from python_app.core.form_builder_engine import FormBuilderEngine
 from python_app.core.customer_management import (
     CustomerManagementEngine,
     STANDARD_CUSTOMER_CATEGORIES,
@@ -66,6 +68,7 @@ class CustomerCreateOrUpdateRequest(BaseModel):
     notes: Optional[str] = ""
     status: Optional[str] = "ACTIVE"
     registeredBy: Optional[str] = "System Administrator"
+    customFields: Optional[Dict[str, Any]] = None
 
 class CustomerPaymentRequest(BaseModel):
     amount: float
@@ -89,7 +92,7 @@ class CategoryCreateRequest(BaseModel):
 
 # ==================== KPI & Statistics ====================
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_any_module_access([("customers", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_customer_dashboard_stats():
     """Retrieve dynamic calculated customer statistics from the database."""
     db = get_db()
@@ -167,20 +170,36 @@ def list_customers(
 
         results.append(c_dict)
 
+    if current_user and isinstance(current_user, dict):
+        u_role = current_user.get("role", "PHARMACIST")
+        u_id = current_user.get("userId")
+        results = [FormBuilderEngine.sanitize_record_for_user(db, item, "patient_form", u_role, u_id) for item in results]
+
     return {
         "success": True,
         "count": len(results),
         "customers": results
     }
 
-@router.get("/{id}")
-def get_customer_detail(id: str):
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("customers", "view"), ("billing", "view"), ("payments", "view"), ("patient_returns", "view")]))])
+def get_customer_detail(
+    id: str,
+    current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
+):
     """Retrieve full customer profile, complete invoice history, and payments."""
     db = get_db()
     seed_default_customers_if_empty(db)
     profile = CustomerManagementEngine.get_customer_profile(db, id)
     if not profile:
         raise HTTPException(status_code=404, detail="Customer not found in registry")
+
+    if current_user and isinstance(profile, dict):
+        u_role = current_user.get("role", "PHARMACIST")
+        u_id = current_user.get("userId")
+        if "customer" in profile and isinstance(profile["customer"], dict):
+            profile["customer"] = FormBuilderEngine.sanitize_record_for_user(db, profile["customer"], "patient_form", u_role, u_id)
+        else:
+            profile = FormBuilderEngine.sanitize_record_for_user(db, profile, "patient_form", u_role, u_id)
 
     return {
         "success": True,
@@ -262,7 +281,8 @@ def create_customer(req: CustomerCreateOrUpdateRequest, current_user: Dict[str, 
         shippingAddress=req.shippingAddress or req.address or "",
         notes=req.notes or "",
         status=req.status or "ACTIVE",
-        registeredBy=req.registeredBy or "System Administrator"
+        registeredBy=req.registeredBy or "System Administrator",
+        customFields=req.customFields or {}
     )
 
     saved = db.save_customer(c)
@@ -328,6 +348,8 @@ def update_customer(id: str, req: CustomerCreateOrUpdateRequest, current_user: D
     if req.paymentPreference: customer.paymentPreference = req.paymentPreference
     if req.notes is not None: customer.notes = req.notes
     if req.status: customer.status = req.status
+    if req.customFields is not None:
+        customer.customFields = {**(getattr(customer, 'customFields', None) or {}), **req.customFields}
 
     saved = db.save_customer(customer)
     return {
@@ -377,7 +399,7 @@ def delete_customer(id: str, force: bool = False, current_user: Dict[str, Any] =
 
 # ==================== Payment Management ====================
 
-@router.post("/{id}/payment")
+@router.post("/{id}/payment", dependencies=[Depends(require_any_module_access([("customers", "edit"), ("payments", "add")]))])
 def record_customer_payment(id: str, req: CustomerPaymentRequest):
     """Record customer payment, update outstanding due balance, and log receipt."""
     db = get_db()
@@ -399,7 +421,7 @@ def record_customer_payment(id: str, req: CustomerPaymentRequest):
 
 # ==================== Statement PDF ====================
 
-@router.get("/{id}/statement/pdf")
+@router.get("/{id}/statement/pdf", dependencies=[Depends(require_any_module_access([("customers", "print"), ("customers", "export"), ("payments", "view"), ("reports", "view")]))])
 def download_customer_statement(id: str):
     """Download customer ledger statement PDF."""
     db = get_db()
@@ -422,7 +444,7 @@ def download_customer_statement(id: str):
 
 # ==================== Import Functionality ====================
 
-@router.post("/import/preview")
+@router.post("/import/preview", dependencies=[Depends(require_module_access("customers", "import"))])
 async def preview_customer_import(file: UploadFile = File(...)):
     """Preview uploaded CSV, XLSX, or JSON file before committing."""
     content = await file.read()
@@ -435,7 +457,7 @@ async def preview_customer_import(file: UploadFile = File(...)):
 
     return res
 
-@router.post("/import/commit")
+@router.post("/import/commit", dependencies=[Depends(require_module_access("customers", "import"))])
 def commit_customer_import(req: CustomerImportCommitRequest):
     """Commit verified customer rows into database."""
     if not req.rows:
@@ -453,7 +475,7 @@ def commit_customer_import(req: CustomerImportCommitRequest):
 
 # ==================== Export Functionality ====================
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("customers", "export"), ("reports", "export")]))])
 def export_customers_csv(
     ids: Optional[str] = None,
     category: Optional[str] = "ALL",
@@ -473,7 +495,7 @@ def export_customers_csv(
         headers={"Content-Disposition": 'attachment; filename="customers_registry_aarogyam.csv"'}
     )
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("customers", "export"), ("reports", "export")]))])
 def export_customers_xlsx(
     ids: Optional[str] = None,
     category: Optional[str] = "ALL",
@@ -493,7 +515,7 @@ def export_customers_xlsx(
         headers={"Content-Disposition": 'attachment; filename="customers_registry_aarogyam.xlsx"'}
     )
 
-@router.get("/export/pdf")
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("customers", "export"), ("customers", "print"), ("reports", "export")]))])
 def export_customers_pdf(
     ids: Optional[str] = None,
     category: Optional[str] = "ALL",
@@ -517,7 +539,7 @@ def export_customers_pdf(
         headers={"Content-Disposition": 'attachment; filename="customers_directory_aarogyam.pdf"'}
     )
 
-@router.get("/export/json")
+@router.get("/export/json", dependencies=[Depends(require_any_module_access([("customers", "export"), ("reports", "export")]))])
 def export_customers_json(
     ids: Optional[str] = None,
     category: Optional[str] = "ALL",
@@ -535,7 +557,7 @@ def export_customers_json(
 
 # ==================== Templates ====================
 
-@router.get("/templates/{format}")
+@router.get("/templates/{format}", dependencies=[Depends(require_module_access("customers", "import"))])
 def download_customer_template(format: str):
     """Download official CSV, Excel, or JSON customer import template."""
     fmt = format.lower()
@@ -552,7 +574,7 @@ def download_customer_template(format: str):
 
 # ==================== Categories ====================
 
-@router.get("/categories")
+@router.get("/categories", dependencies=[Depends(require_module_access("customers", "view"))])
 def list_customer_categories():
     """List customer categories with default discounts and credit limits."""
     db = get_db()
@@ -568,7 +590,7 @@ def list_customer_categories():
         "categories": combined
     }
 
-@router.post("/categories")
+@router.post("/categories", dependencies=[Depends(require_module_access("customers", "add"))])
 def create_customer_category(req: CategoryCreateRequest):
     """Create a new custom customer category."""
     name = req.name.strip()

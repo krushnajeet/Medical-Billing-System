@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function SupplierPaymentModal({
@@ -113,7 +114,9 @@ export default function SupplierPaymentModal({
                 <CreditCard className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Disburse Supplier Payment</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.SUPPLIER_PAYMENT_ENTRY, 'Supplier Payment Entry')}
+                </h3>
                 <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                   Record bank transfer, cheque, or cash payment to settle vendor payable
                 </p>

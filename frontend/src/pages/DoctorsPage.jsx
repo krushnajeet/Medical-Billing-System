@@ -42,13 +42,21 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import DoctorFormModal from '../components/DoctorFormModal';
 import DoctorImportPreviewModal from '../components/DoctorImportPreviewModal';
 import DoctorExportModal from '../components/DoctorExportModal';
 import DoctorHistoryModal from '../components/DoctorHistoryModal';
 import GlobalModalPortal from '../components/GlobalModalPortal';
 
-export default function DoctorsPage() {
+export default function DoctorsPage({ initialAction = null, navTs = 0 }) {
+  const { canOpenWindow, hasPermission } = useModules();
+  const canAdd = hasPermission('doctors', 'add');
+  const canEdit = hasPermission('doctors', 'edit');
+  const canDelete = hasPermission('doctors', 'delete');
+  const canImport = hasPermission('doctors', 'import');
+  const canExport = hasPermission('doctors', 'export');
   const [doctors, setDoctors] = useState([]);
   const [search, setSearch] = useState('');
   const [selectedDept, setSelectedDept] = useState('all');
@@ -133,8 +141,13 @@ export default function DoctorsPage() {
     fetchDoctors();
   }, [search, selectedDept, selectedStatus]);
 
-  // ── Doctor Add / Edit Handlers (Guaranteed Mutually Exclusive) ──
+  // ── Doctor Add / Edit Handlers (Guaranteed Mutually Exclusive + RBAC) ──
   const handleOpenAdd = () => {
+    if (!canAdd || !canOpenWindow(WINDOW_IDS.ADD_DOCTOR)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.ADD_DOCTOR, 'Add Doctor')}`);
+      return;
+    }
     posSound.playClick();
     setEditingDoctorId(null);
     setViewingDoctor(null);
@@ -142,6 +155,11 @@ export default function DoctorsPage() {
   };
 
   const handleOpenEdit = (doc) => {
+    if (!canEdit || !canOpenWindow(WINDOW_IDS.EDIT_DOCTOR)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.EDIT_DOCTOR, 'Edit Doctor')}`);
+      return;
+    }
     posSound.playClick();
     setEditingDoctorId(doc.id || doc.doctorId);
     setViewingDoctor(null);
@@ -149,11 +167,21 @@ export default function DoctorsPage() {
   };
 
   const handleOpenExport = () => {
+    if (!canExport || !canOpenWindow(WINDOW_IDS.EXPORT_DOCTORS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.EXPORT_DOCTORS, 'Export Doctors')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('export');
   };
 
   const handleViewDossier = async (doc) => {
+    if (!canOpenWindow(WINDOW_IDS.DOCTOR_DETAILS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.DOCTOR_DETAILS, 'Doctor Details')}`);
+      return;
+    }
     posSound.playClick();
     try {
       const res = await api.getDoctor(doc.id || doc.doctorId);
@@ -167,6 +195,11 @@ export default function DoctorsPage() {
     }
     setActiveModal('view');
   };
+
+  useEffect(() => {
+    if (!initialAction || loading) return;
+    if (initialAction === 'add') handleOpenAdd();
+  }, [initialAction, navTs]);
 
   const handleDelete = async (doc) => {
     const docName = doc.name || doc.firstName || 'Doctor';
@@ -249,41 +282,61 @@ export default function DoctorsPage() {
   };
 
   // Direct Export CSV (Excel UTF-8-SIG)
-  const handleTriggerExportCsv = () => {
+  const handleTriggerExportCsv = async () => {
     posSound.playClick();
     const query = selectedDoctorIds.length > 0 ? `?ids=${selectedDoctorIds.join(',')}` : '';
-    window.location.href = `/api/doctors/export/csv${query}`;
-    showToast('Exporting doctors to CSV (Excel compatible)...');
+    try {
+      await api.downloadFile(`/api/doctors/export/csv${query}`, 'doctors_export.csv');
+      showToast('Exporting doctors to CSV (Excel compatible)...');
+    } catch (err) {
+      showToast(err.message || 'CSV export failed');
+    }
   };
 
   // Direct Export PDF (Official Directory)
-  const handleTriggerExportPdf = () => {
+  const handleTriggerExportPdf = async () => {
     posSound.playClick();
     const query = selectedDoctorIds.length > 0 ? `&ids=${selectedDoctorIds.join(',')}` : '';
-    window.location.href = `/api/doctors/export/pdf?style=summary${query}`;
-    showToast('Generating official doctor directory PDF...');
+    try {
+      await api.downloadFile(`/api/doctors/export/pdf?style=summary${query}`, 'doctors_directory.pdf', true);
+      showToast('Generating official doctor directory PDF...');
+    } catch (err) {
+      showToast(err.message || 'PDF export failed');
+    }
   };
 
   // Export JSON
-  const handleTriggerExportJson = () => {
+  const handleTriggerExportJson = async () => {
     posSound.playClick();
     const query = selectedDoctorIds.length > 0 ? `?ids=${selectedDoctorIds.join(',')}` : '';
-    window.location.href = `/api/doctors/export/json${query}`;
-    showToast('Exporting doctors to JSON format...');
+    try {
+      await api.downloadFile(`/api/doctors/export/json${query}`, 'doctors_export.json');
+      showToast('Exporting doctors to JSON format...');
+    } catch (err) {
+      showToast(err.message || 'JSON export failed');
+    }
   };
 
   // Button 7: Download CSV Template
-  const handleDownloadCsvTemplate = () => {
+  const handleDownloadCsvTemplate = async () => {
     posSound.playClick();
-    window.open(api.csvTemplateUrl, '_blank');
-    showToast('Downloaded doctor_import_template.csv');
+    try {
+      await api.downloadFile(api.csvTemplateUrl, 'doctor_import_template.csv');
+      showToast('Downloaded doctor_import_template.csv');
+    } catch (err) {
+      showToast(err.message || 'Failed to download CSV template');
+    }
   };
 
   // Button 8: Download JSON Template
-  const handleDownloadJsonTemplate = () => {
+  const handleDownloadJsonTemplate = async () => {
     posSound.playClick();
-    window.open(api.jsonTemplateUrl, '_blank');
-    showToast('Downloaded doctor_import_template.json');
+    try {
+      await api.downloadFile(api.jsonTemplateUrl, 'doctor_import_template.json');
+      showToast('Downloaded doctor_import_template.json');
+    } catch (err) {
+      showToast(err.message || 'Failed to download JSON template');
+    }
   };
 
   // Button 9: Refresh Doctor List
@@ -347,7 +400,7 @@ export default function DoctorsPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-                  Doctor Management &amp; Registry
+                  {getWindowTitle(WINDOW_IDS.DOCTOR_LIST, 'Doctors Directory')}
                 </h2>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold">
                   {doctors.length} Doctors
@@ -381,49 +434,56 @@ export default function DoctorsPage() {
           {/* The 4 Main Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Button 1: Add Doctor */}
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
-              title="Register a new doctor profile (Ctrl+Alt+A)"
-            >
-              <UserPlus2 className="w-4 h-4" />
-              <span>Add Doctor</span>
-            </button>
+            {canAdd && canOpenWindow(WINDOW_IDS.ADD_DOCTOR) && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
+                title="Register a new doctor profile (Ctrl+Alt+A)"
+              >
+                <UserPlus2 className="w-4 h-4" />
+                <span>{getWindowTitle(WINDOW_IDS.ADD_DOCTOR, 'Add Doctor')}</span>
+              </button>
+            )}
 
             {/* Button 2: Import CSV */}
-            <button
-              type="button"
-              disabled={importingFile}
-              onClick={handleTriggerImportCsv}
-              className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95 disabled:opacity-60"
-              title="Import doctors from CSV file with preview"
-            >
-              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
-              <span>Import CSV</span>
-            </button>
+            {canImport && canOpenWindow(WINDOW_IDS.IMPORT_DOCTORS) && (
+              <button
+                type="button"
+                disabled={importingFile}
+                onClick={handleTriggerImportCsv}
+                className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95 disabled:opacity-60"
+                title="Import doctors from CSV file with preview"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                <span>Import CSV</span>
+              </button>
+            )}
 
             {/* Button 3: Export CSV */}
-            <button
-              type="button"
-              onClick={handleTriggerExportCsv}
-              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
-              title="Export doctor records to CSV (Excel compatible)"
-            >
-              <Download className="w-4 h-4 text-emerald-600" />
-              <span>Export CSV</span>
-            </button>
+            {canExport && canOpenWindow(WINDOW_IDS.EXPORT_DOCTORS) && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleTriggerExportCsv}
+                  className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+                  title="Export doctor records to CSV (Excel compatible)"
+                >
+                  <Download className="w-4 h-4 text-emerald-600" />
+                  <span>Export CSV</span>
+                </button>
 
-            {/* Button 4: Export PDF */}
-            <button
-              type="button"
-              onClick={handleTriggerExportPdf}
-              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
-              title="Download official doctor directory PDF report"
-            >
-              <FileText className="w-4 h-4 text-rose-600" />
-              <span>Export PDF</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleTriggerExportPdf}
+                  className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+                  title="Download official doctor directory PDF report"
+                >
+                  <FileText className="w-4 h-4 text-rose-600" />
+                  <span>Export PDF</span>
+                </button>
+              </>
+            )}
           </div>
 
           {/* Right Group: CSV Template & Refresh */}
@@ -780,30 +840,36 @@ export default function DoctorsPage() {
                     </span>
 
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleViewDossier(doc)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                        title="View Full Doctor Dossier"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(doc)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
-                        title="Edit Doctor Record"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(doc)}
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
-                        title="Remove from Registry"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {canOpenWindow(WINDOW_IDS.DOCTOR_DETAILS) && (
+                        <button
+                          type="button"
+                          onClick={() => handleViewDossier(doc)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                          title={getWindowTitle(WINDOW_IDS.DOCTOR_DETAILS, 'Doctor Details')}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canEdit && canOpenWindow(WINDOW_IDS.EDIT_DOCTOR) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(doc)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                          title={getWindowTitle(WINDOW_IDS.EDIT_DOCTOR, 'Edit Doctor')}
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(doc)}
+                          className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+                          title="Remove from Registry"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>

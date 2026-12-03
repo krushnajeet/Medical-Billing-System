@@ -11,7 +11,9 @@ import {
   Users,
   ShieldCheck
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DoctorExportModal({
@@ -46,7 +48,7 @@ export default function DoctorExportModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     posSound.playClick();
     setDownloading(true);
 
@@ -70,19 +72,15 @@ export default function DoctorExportModal({
       downloadUrl = `/api/doctors/export/pdf?${params.toString()}`;
     }
 
-    // Trigger browser download via hidden link
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.setAttribute('download', '');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setTimeout(() => {
-      setDownloading(false);
+    try {
+      await api.downloadFile(downloadUrl, `doctors_export.${format}`);
       posSound.playSuccess();
       onClose();
-    }, 1200);
+    } catch (err) {
+      alert('Export failed: ' + err.message);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -106,7 +104,9 @@ export default function DoctorExportModal({
               <Download className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h3 className="font-black text-base leading-tight">Export Doctors Directory</h3>
+              <h3 className="font-black text-base leading-tight">
+                {getWindowTitle(WINDOW_IDS.EXPORT_DOCTORS, 'Export Doctors')}
+              </h3>
               <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                 Generate verified rosters in CSV, JSON, or PDF formats
               </p>

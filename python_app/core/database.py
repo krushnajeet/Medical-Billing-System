@@ -64,25 +64,31 @@ class JSONDatabase:
 
     def save(self):
         with self._lock:
-            os.makedirs(os.path.dirname(os.path.abspath(self.db_file)), exist_ok=True)
-            temp_file = self.db_file + '.tmp'
-            with open(temp_file, 'w', encoding='utf-8') as f:
-                json.dump(self._data, f, indent=2)
             import time
-            for attempt in range(5):
-                try:
-                    if os.path.exists(self.db_file):
+            os.makedirs(os.path.dirname(os.path.abspath(self.db_file)), exist_ok=True)
+            temp_file = f"{self.db_file}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+            try:
+                with open(temp_file, 'w', encoding='utf-8') as f:
+                    json.dump(self._data, f, indent=2)
+                for attempt in range(20):
+                    try:
                         os.replace(temp_file, self.db_file)
-                    else:
-                        os.rename(temp_file, self.db_file)
-                    break
-                except PermissionError:
-                    if attempt == 4:
-                        raise
-                    time.sleep(0.05)
+                        temp_file = None
+                        break
+                    except PermissionError:
+                        if attempt == 19:
+                            raise
+                        time.sleep(min(0.25, 0.05 * (attempt + 1)))
+            finally:
+                if temp_file and os.path.exists(temp_file):
+                    try:
+                        os.remove(temp_file)
+                    except OSError:
+                        pass
 
     def _ensure_defaults(self):
         with self._lock:
+            changed = False
             tables = self._data['tables']
             for table_name in [
                 'medicines', 'medicine_batches', 'sales', 'customers', 'doctors', 'suppliers',
@@ -92,6 +98,7 @@ class JSONDatabase:
             ]:
                 if table_name not in tables:
                     tables[table_name] = []
+                    changed = True
 
             if not tables['settings']:
                 s = Settings(
@@ -103,6 +110,7 @@ class JSONDatabase:
                     shopDrugLicense='MH-PUN-123456 / MH-PUN-789012'
                 )
                 tables['settings'].append(s.to_dict())
+                changed = True
 
             if not tables['users']:
                 u = User(
@@ -118,8 +126,10 @@ class JSONDatabase:
                     createdAt=get_iso_now()
                 )
                 tables['users'].append(u.to_dict())
+                changed = True
 
-            self.save()
+            if changed:
+                self.save()
             ModuleManagementEngine.initialize_tables(self)
 
     def get_next_sequence(self, name: str) -> int:
@@ -1134,8 +1144,20 @@ class JSONDatabase:
     def get_user_by_username(self, username: str) -> Optional[User]:
         self.load()
         with self._lock:
+            u_clean = username.strip().lower()
             for u in self._data['tables'].get('users', []):
-                if u.get('username', '').lower() == username.strip().lower():
+                if u.get('username', '').strip().lower() == u_clean or u.get('email', '').strip().lower() == u_clean:
+                    return User.from_dict(u)
+            return None
+
+    def get_user_by_email(self, email: str) -> Optional[User]:
+        self.load()
+        with self._lock:
+            e_clean = email.strip().lower()
+            if not e_clean:
+                return None
+            for u in self._data['tables'].get('users', []):
+                if u.get('email', '').strip().lower() == e_clean:
                     return User.from_dict(u)
             return None
 
@@ -1148,10 +1170,11 @@ class JSONDatabase:
                 user.createdAt = now_iso
             user.updatedAt = now_iso
 
-            docs = self._data['tables'].get('users', [])
+            docs = self._data['tables'].setdefault('users', [])
             found = False
             for i, doc in enumerate(docs):
-                if doc.get('username', '').lower() == user.username.lower():
+                doc_id = doc.get('id') or doc.get('_id')
+                if (doc_id and doc_id == user.id) or (doc.get('username', '').strip().lower() == user.username.strip().lower()):
                     docs[i] = user.to_dict()
                     found = True
                     break

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { X, User, Phone, MapPin, Stethoscope, AlertTriangle, Clock, ShoppingCart, Check } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function CustomerSummaryModal({ isOpen, onClose, customer, onAddPastItem }) {
@@ -93,7 +94,7 @@ export default function CustomerSummaryModal({ isOpen, onClose, customer, onAddP
             </div>
             <div>
               <h3 className="font-extrabold text-base leading-tight">
-                Customer Profile &amp; Purchase Summary
+                {getWindowTitle(WINDOW_IDS.PATIENT_SUMMARY, 'Patient Purchase History & Past Bills')}
               </h3>
               <p className="text-[11px] text-white/85 font-medium mt-0.5">
                 {customer ? `${customer.name} • ${customer.mobile || customer.phone || 'No Mobile'}` : 'Walk-in Customer'}

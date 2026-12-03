@@ -10,7 +10,9 @@ import {
   Boxes,
   ShieldCheck
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function MedicineExportModal({
@@ -43,7 +45,7 @@ export default function MedicineExportModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     posSound.playClick();
     setDownloading(true);
 
@@ -72,19 +74,15 @@ export default function MedicineExportModal({
       downloadUrl = `/api/medicines/export/pdf?${params.toString()}`;
     }
 
-    // Trigger download
-    const link = document.createElement('a');
-    link.href = downloadUrl;
-    link.setAttribute('download', '');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    setTimeout(() => {
-      setDownloading(false);
+    try {
+      await api.downloadFile(downloadUrl, `medicines_export.${format}`);
       posSound.playSuccess();
       onClose();
-    }, 1200);
+    } catch (err) {
+      alert('Export failed: ' + err.message);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   return (
@@ -109,7 +107,7 @@ export default function MedicineExportModal({
             </div>
             <div>
               <h3 className="font-black text-base leading-tight">
-                Export Medicine Records
+                {getWindowTitle(WINDOW_IDS.EXPORT_MEDICINES, 'Export Medicines')}
               </h3>
               <p className="text-[11px] text-blue-100 font-medium">
                 Generate clinical sheets, Excel workbooks, or PDF directories

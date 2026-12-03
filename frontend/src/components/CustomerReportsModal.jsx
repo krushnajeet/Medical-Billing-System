@@ -3,20 +3,21 @@ import {
   FileText,
   FileSpreadsheet,
   Download,
-  X,
-  Users,
-  IndianRupee,
-  Clock,
-  Award,
-  AlertTriangle
+  X
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { REPORTS, WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function CustomerReportsModal({
   isOpen,
   onClose
 }) {
+  const { canViewReport, hasPermission } = useModules();
+  const canExport = hasPermission('customers', 'export') || hasPermission('reports', 'export');
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e) => {
@@ -31,9 +32,15 @@ export default function CustomerReportsModal({
 
   if (!isOpen) return null;
 
-  const triggerExport = (format, reportType) => {
+  const triggerExport = async (format, rep) => {
+    if (!canViewReport(rep) || !canExport) {
+      posSound.playWarning();
+      alert('Access denied: You do not have permission to export this report.');
+      return;
+    }
     posSound.playClick();
     let url = `/api/customers/export/${format}?`;
+    const reportType = rep.customerReportKey;
     if (reportType === 'due') {
       url += 'has_due=true';
     } else if (reportType === 'inactive') {
@@ -41,45 +48,16 @@ export default function CustomerReportsModal({
     } else if (reportType === 'medical') {
       url += 'include_medical=true';
     }
-
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', '');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    try {
+      await api.downloadFile(url, `${rep.id}.${format}`);
+    } catch (err) {
+      alert('Export failed: ' + err.message);
+    }
   };
 
-  const REPORTS = [
-    {
-      id: 'full',
-      title: 'Complete Customer Directory & Roster',
-      desc: 'All registered customers with contact info, categories, and account status',
-      icon: Users,
-      color: 'blue'
-    },
-    {
-      id: 'due',
-      title: 'Outstanding Dues & Udhaar Ledger Report',
-      desc: 'Audit list of all patients with pending balances, credit limits, and contact numbers',
-      icon: IndianRupee,
-      color: 'rose'
-    },
-    {
-      id: 'medical',
-      title: 'Clinical Summary & Chronic Patients List',
-      desc: 'Specialized report including documented allergies, chronic conditions, and preferred doctors',
-      icon: Award,
-      color: 'indigo'
-    },
-    {
-      id: 'inactive',
-      title: 'Dormant & Inactive Patient Accounts',
-      desc: 'Accounts flagged as inactive or requiring patient re-engagement outreach',
-      icon: Clock,
-      color: 'amber'
-    }
-  ];
+  const visibleReports = REPORTS.filter(
+    (r) => r.inCustomerModal && r.enabled !== false && canViewReport(r)
+  );
 
   return (
     <GlobalModalPortal>
@@ -102,7 +80,9 @@ export default function CustomerReportsModal({
                 <FileText className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Customer &amp; Patient Reports</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.PATIENT_REPORTS, 'Patient & Customer Reports')}
+                </h3>
                 <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                   Generate accounting ledgers, pending due audits, and registry summaries
                 </p>
@@ -120,63 +100,70 @@ export default function CustomerReportsModal({
 
           {/* Body */}
           <div className="flex-1 min-h-0 overflow-y-auto p-5 sm:p-6 space-y-3.5 text-xs text-slate-700">
-            {REPORTS.map((rep) => {
-              const Icon = rep.icon;
-              return (
-                <div
-                  key={rep.id}
-                  className="p-4 bg-slate-50 hover:bg-slate-100/70 rounded-2xl border border-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-blue-600 shrink-0">
-                      <Icon className="w-5 h-5" />
+            {visibleReports.length === 0 ? (
+              <div className="py-10 text-center text-slate-400">
+                No permitted patient reports available.
+              </div>
+            ) : (
+              visibleReports.map((rep) => {
+                const Icon = rep.icon || FileText;
+                return (
+                  <div
+                    key={rep.id}
+                    className="p-4 bg-slate-50 hover:bg-slate-100/70 rounded-2xl border border-slate-200 transition flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-blue-600 shrink-0">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-xs">{rep.name}</h4>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{rep.description}</p>
+                      </div>
                     </div>
-                    <div>
-                      <h4 className="font-bold text-slate-900 text-xs">{rep.title}</h4>
-                      <p className="text-[11px] text-slate-500 mt-0.5">{rep.desc}</p>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => triggerExport('xlsx', rep.id)}
-                      className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold text-[11px] transition flex items-center gap-1"
-                      title="Download as Excel (.xlsx)"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Excel</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => triggerExport('csv', rep.id)}
-                      className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl font-bold text-[11px] transition flex items-center gap-1"
-                      title="Download as CSV"
-                    >
-                      <Download className="w-3.5 h-3.5 text-blue-600" />
-                      <span>CSV</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => triggerExport('pdf', rep.id)}
-                      className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-xl font-bold text-[11px] transition flex items-center gap-1"
-                      title="Download Official PDF"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-rose-600" />
-                      <span>PDF</span>
-                    </button>
+                    {canExport && (
+                      <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => triggerExport('xlsx', rep)}
+                          className="px-3 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-xl font-bold text-[11px] transition flex items-center gap-1"
+                          title="Download as Excel (.xlsx)"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Excel</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => triggerExport('csv', rep)}
+                          className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 rounded-xl font-bold text-[11px] transition flex items-center gap-1"
+                          title="Download as CSV"
+                        >
+                          <Download className="w-3.5 h-3.5 text-blue-600" />
+                          <span>CSV</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => triggerExport('pdf', rep)}
+                          className="px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 rounded-xl font-bold text-[11px] transition flex items-center gap-1"
+                          title="Download Official PDF"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-rose-600" />
+                          <span>PDF</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
-          {/* Footer */}
-          <div className="shrink-0 bg-slate-50 border-t border-slate-200 px-6 py-3.5 flex justify-end">
+          <div className="shrink-0 px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end">
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs transition"
+              className="px-4 py-2 bg-white border border-slate-300 text-slate-700 rounded-xl font-bold text-xs hover:bg-slate-100 transition"
             >
               Close
             </button>

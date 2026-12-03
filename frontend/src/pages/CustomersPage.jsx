@@ -37,6 +37,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import CustomerModal from '../components/CustomerModal';
 import CustomerProfileModal from '../components/CustomerProfileModal';
 import CustomerPaymentModal from '../components/CustomerPaymentModal';
@@ -45,7 +47,14 @@ import CustomerExportModal from '../components/CustomerExportModal';
 import CustomerCategoriesModal from '../components/CustomerCategoriesModal';
 import CustomerReportsModal from '../components/CustomerReportsModal';
 
-export default function CustomersPage() {
+export default function CustomersPage({ initialAction = null, navTs = 0 }) {
+  const { canOpenWindow, hasPermission } = useModules();
+  const canAdd = hasPermission('customers', 'add');
+  const canEdit = hasPermission('customers', 'edit');
+  const canDelete = hasPermission('customers', 'delete');
+  const canImport = hasPermission('customers', 'import');
+  const canExport = hasPermission('customers', 'export');
+  const canCollectPayment = canOpenWindow(WINDOW_IDS.PATIENT_PAYMENT_ENTRY) || hasPermission('payments', 'add') || canEdit;
   const [customers, setCustomers] = useState([]);
   const [stats, setStats] = useState({
     totalCustomers: 0,
@@ -85,46 +94,25 @@ export default function CustomersPage() {
         posSound.playClick();
         searchInputRef.current?.focus();
       },
-      'customers.add_new': () => {
-        posSound.playClick();
-        setEditingCustomer(null);
-        setActiveModal('add_edit');
-      },
+      'customers.add_new': () => handleOpenAdd(),
       'customers.edit_selected': () => {
         const target = selectedCustomer || (customers.length > 0 ? customers[0] : null);
-        if (target) {
-          posSound.playClick();
-          setEditingCustomer(target);
-          setActiveModal('add_edit');
-        }
+        if (target) handleOpenEdit(target);
       },
       'customers.collect_payment': () => {
         const target = selectedCustomer || (customers.length > 0 ? customers[0] : null);
-        if (target) {
-          posSound.playClick();
-          setSelectedCustomer(target);
-          setActiveModal('payment');
-        }
+        if (target) handleOpenPayment(target);
       },
-      'customers.import': () => {
-        posSound.playClick();
-        setActiveModal('import');
-      },
-      'customers.export': () => {
-        posSound.playClick();
-        setActiveModal('export');
-      },
-      'customers.reports': () => {
-        posSound.playClick();
-        setActiveModal('reports');
-      },
+      'customers.import': () => handleOpenImport(),
+      'customers.export': () => handleOpenExport(),
+      'customers.reports': () => handleOpenReports(),
       'customers.refresh': () => {
         posSound.playClick();
         fetchCustomers();
         fetchStats();
       }
     },
-    [customers, selectedCustomer]
+    [customers, selectedCustomer, canAdd, canEdit, canImport, canExport, canCollectPayment]
   );
 
   // Categories list for filter dropdown
@@ -222,50 +210,101 @@ export default function CustomersPage() {
     showToast('Customer directory refreshed');
   };
 
-  // Modal Openers (Mutually Exclusive)
+  // Modal Openers (Mutually Exclusive + RBAC Window Enforced)
   const handleOpenAdd = () => {
+    if (!canAdd || !canOpenWindow(WINDOW_IDS.ADD_PATIENT)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.ADD_PATIENT, 'Add Patient')}`);
+      return;
+    }
     posSound.playClick();
     setEditingCustomer(null);
     setActiveModal('add_edit');
   };
 
   const handleOpenEdit = (c) => {
+    if (!canEdit || !canOpenWindow(WINDOW_IDS.EDIT_PATIENT)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.EDIT_PATIENT, 'Edit Patient')}`);
+      return;
+    }
     posSound.playClick();
     setEditingCustomer(c);
     setActiveModal('add_edit');
   };
 
   const handleOpenProfile = (c) => {
+    if (!canOpenWindow(WINDOW_IDS.PATIENT_DETAILS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.PATIENT_DETAILS, 'Patient Details')}`);
+      return;
+    }
     posSound.playClick();
     setSelectedCustomer(c);
     setActiveModal('profile');
   };
 
   const handleOpenPayment = (c) => {
+    if (!canCollectPayment) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.PATIENT_PAYMENT_ENTRY, 'Patient Payment Entry')}`);
+      return;
+    }
     posSound.playClick();
     setSelectedCustomer(c);
     setActiveModal('payment');
   };
 
   const handleOpenImport = () => {
+    if (!canImport || !canOpenWindow(WINDOW_IDS.IMPORT_PATIENTS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.IMPORT_PATIENTS, 'Import Patients')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('import');
   };
 
   const handleOpenExport = () => {
+    if (!canExport || !canOpenWindow(WINDOW_IDS.EXPORT_PATIENTS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.EXPORT_PATIENTS, 'Export Patients')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('export');
   };
 
   const handleOpenCategories = () => {
+    if (!canEdit || !canOpenWindow(WINDOW_IDS.PATIENT_CATEGORIES)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.PATIENT_CATEGORIES, 'Patient Categories')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('categories');
   };
 
   const handleOpenReports = () => {
+    if (!canOpenWindow(WINDOW_IDS.PATIENT_REPORTS)) {
+      posSound.playWarning();
+      showToast(`Permission denied for ${getWindowTitle(WINDOW_IDS.PATIENT_REPORTS, 'Patient Reports')}`);
+      return;
+    }
     posSound.playClick();
     setActiveModal('reports');
   };
+
+  useEffect(() => {
+    if (!initialAction || loading) return;
+    if (initialAction === 'add') handleOpenAdd();
+    else if (initialAction === 'import') handleOpenImport();
+    else if (initialAction === 'export') handleOpenExport();
+    else if (initialAction === 'payment' && customers.length > 0) {
+      const dueCust = customers.find((c) => Number(c.outstandingBalance || c.currentCredit || 0) > 0) || customers[0];
+      if (dueCust) handleOpenPayment(dueCust);
+    }
+  }, [initialAction, navTs]);
 
   // Row selection handlers
   const handleToggleSelect = (id) => {
@@ -328,7 +367,7 @@ export default function CustomersPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-2xl font-black text-slate-900 tracking-tight">
-                  Customer &amp; Patient Management
+                  {getWindowTitle(WINDOW_IDS.PATIENT_LIST, 'Patient List')}
                 </h2>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-200 font-mono font-bold">
                   {customers.length} Profiles
@@ -358,60 +397,70 @@ export default function CustomersPage() {
       <div className="bg-white rounded-3xl p-3 sm:p-4 border border-slate-200/80 shadow-2xs space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5">
-            {/* Button 1: Add Customer */}
-            <button
-              type="button"
-              onClick={handleOpenAdd}
-              className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
-              title="Register a new customer profile (Ctrl+Alt+A)"
-            >
-              <UserPlus2 className="w-4 h-4" />
-              <span>Add Customer</span>
-            </button>
+            {/* Button 1: Add Patient */}
+            {canAdd && canOpenWindow(WINDOW_IDS.ADD_PATIENT) && (
+              <button
+                type="button"
+                onClick={handleOpenAdd}
+                className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-xs rounded-2xl transition shadow-md shadow-blue-600/25 flex items-center gap-2 active:scale-95"
+                title="Register a new patient profile (Ctrl+Alt+A)"
+              >
+                <UserPlus2 className="w-4 h-4" />
+                <span>{getWindowTitle(WINDOW_IDS.ADD_PATIENT, 'Add Patient')}</span>
+              </button>
+            )}
 
             {/* Button 2: Import */}
-            <button
-              type="button"
-              onClick={handleOpenImport}
-              className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95"
-              title="Import customers from Excel (.xlsx), CSV, or JSON"
-            >
-              <Upload className="w-4 h-4 text-emerald-600" />
-              <span>Import</span>
-            </button>
+            {canImport && canOpenWindow(WINDOW_IDS.IMPORT_PATIENTS) && (
+              <button
+                type="button"
+                onClick={handleOpenImport}
+                className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-2xl transition flex items-center gap-2 active:scale-95"
+                title="Import patients from Excel (.xlsx), CSV, or JSON"
+              >
+                <Upload className="w-4 h-4 text-emerald-600" />
+                <span>Import</span>
+              </button>
+            )}
 
             {/* Button 3: Export */}
-            <button
-              type="button"
-              onClick={handleOpenExport}
-              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
-              title="Export customer directory to Excel, CSV, PDF, or JSON"
-            >
-              <Download className="w-4 h-4 text-blue-600" />
-              <span>Export</span>
-            </button>
+            {canExport && canOpenWindow(WINDOW_IDS.EXPORT_PATIENTS) && (
+              <button
+                type="button"
+                onClick={handleOpenExport}
+                className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+                title="Export patient directory to Excel, CSV, PDF, or JSON"
+              >
+                <Download className="w-4 h-4 text-blue-600" />
+                <span>Export</span>
+              </button>
+            )}
 
             {/* Button 4: Categories & Tiers */}
-            <button
-              type="button"
-              onClick={handleOpenCategories}
-              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
-              title="Manage customer loyalty categories, discounts, and credit limits"
-            >
-              <Tag className="w-4 h-4 text-amber-600" />
-              <span>Categories</span>
-            </button>
+            {canEdit && canOpenWindow(WINDOW_IDS.PATIENT_CATEGORIES) && (
+              <button
+                type="button"
+                onClick={handleOpenCategories}
+                className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+                title="Manage patient loyalty categories, discounts, and credit limits"
+              >
+                <Tag className="w-4 h-4 text-amber-600" />
+                <span>Categories</span>
+              </button>
+            )}
 
             {/* Button 5: Reports */}
-            <button
-              type="button"
-              onClick={handleOpenReports}
-              className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
-              title="Generate Udhaar ledger and registry reports"
-            >
-              <FileText className="w-4 h-4 text-rose-600" />
-              <span>Reports</span>
-            </button>
+            {canOpenWindow(WINDOW_IDS.PATIENT_REPORTS) && (
+              <button
+                type="button"
+                onClick={handleOpenReports}
+                className="px-4 py-2.5 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold text-xs rounded-2xl border border-slate-200 transition flex items-center gap-2 active:scale-95"
+                title="Generate Udhaar ledger and registry reports"
+              >
+                <FileText className="w-4 h-4 text-rose-600" />
+                <span>Reports</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -761,48 +810,56 @@ export default function CustomersPage() {
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1">
                           {/* Dossier Button */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenProfile(c)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
-                            title="View Patient Dossier & History"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
+                          {canOpenWindow(WINDOW_IDS.PATIENT_DETAILS) && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenProfile(c)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                              title={getWindowTitle(WINDOW_IDS.PATIENT_DETAILS, 'Patient Details')}
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Settle Udhaar / Payment Button */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenPayment(c)}
-                            className={`p-1.5 rounded-lg transition ${
-                              isDue
-                                ? 'text-rose-600 hover:bg-rose-50'
-                                : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'
-                            }`}
-                            title="Settle Customer Due Payment"
-                          >
-                            <CreditCard className="w-3.5 h-3.5" />
-                          </button>
+                          {canCollectPayment && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPayment(c)}
+                              className={`p-1.5 rounded-lg transition ${
+                                isDue
+                                  ? 'text-rose-600 hover:bg-rose-50'
+                                  : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50'
+                              }`}
+                              title={getWindowTitle(WINDOW_IDS.PATIENT_PAYMENT_ENTRY, 'Patient Payment Entry')}
+                            >
+                              <CreditCard className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Edit Button */}
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(c)}
-                            className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
-                            title="Edit Customer Profile"
-                          >
-                            <Edit className="w-3.5 h-3.5" />
-                          </button>
+                          {canEdit && canOpenWindow(WINDOW_IDS.EDIT_PATIENT) && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(c)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition"
+                              title={getWindowTitle(WINDOW_IDS.EDIT_PATIENT, 'Edit Patient')}
+                            >
+                              <Edit className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           {/* Delete / Archive Button */}
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(c)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
-                            title="Archive / Remove Customer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(c)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition"
+                              title="Archive / Remove Patient"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

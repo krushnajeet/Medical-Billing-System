@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function SupplierProfileModal({
@@ -70,9 +71,13 @@ export default function SupplierProfileModal({
     }
   };
 
-  const handleDownloadStatement = () => {
+  const handleDownloadStatement = async () => {
     posSound.playClick();
-    window.location.href = `/api/suppliers/${supplierId}/statement/pdf`;
+    try {
+      await api.downloadFile(`/api/suppliers/${supplierId}/statement/pdf`, `supplier_statement_${supplierId}.pdf`, true);
+    } catch (err) {
+      alert('Failed to download statement: ' + err.message);
+    }
   };
 
   const supplier = profile?.supplier || {};
@@ -106,7 +111,7 @@ export default function SupplierProfileModal({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-black text-lg tracking-tight leading-tight">
-                    {supplier.companyName || supplier.name || 'Vendor Profile'}
+                    {supplier.companyName || supplier.name || getWindowTitle(WINDOW_IDS.SUPPLIER_DETAILS, 'Supplier Details')}
                   </h3>
                   <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold border border-white/30 text-white">
                     {supplier.supplierId || supplier.id || supplierId}

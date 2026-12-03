@@ -1,44 +1,55 @@
 import React, { useState } from 'react';
 import {
   FileText,
-  FileSpreadsheet,
-  Download,
   X,
-  Truck,
-  IndianRupee,
-  Calendar,
-  Clock,
-  ShieldCheck,
-  CreditCard,
-  RotateCcw
+  Calendar
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { REPORTS, WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function PurchaseReportsModal({
   isOpen,
   onClose
 }) {
+  const { canViewReport, hasPermission } = useModules();
+  const canExport = hasPermission('purchases', 'export') || hasPermission('reports', 'export');
+
   const [fromDate, setFromDate] = useState(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10)
   );
   const [toDate, setToDate] = useState(new Date().toISOString().slice(0, 10));
 
-  const downloadReport = (format, reportType) => {
+  const downloadReport = async (format, rep) => {
+    if (!canViewReport(rep) || !canExport) {
+      posSound.playWarning();
+      alert('Access denied: Export permission required.');
+      return;
+    }
     posSound.playClick();
     const params = new URLSearchParams();
     if (fromDate) params.append('from_date', fromDate);
     if (toDate) params.append('to_date', toDate);
 
-    if (reportType === 'overdue') {
+    if (rep.purchaseReportKey === 'overdue') {
       params.append('payment_status', 'OVERDUE');
     }
 
     const url = `/api/purchases/export/${format}?${params.toString()}`;
-    window.open(url, '_blank');
+    try {
+      await api.downloadFile(url, `${rep.id}.${format}`);
+    } catch (err) {
+      alert('Report export failed: ' + err.message);
+    }
   };
 
   if (!isOpen) return null;
+
+  const visibleReports = REPORTS.filter(
+    (r) => r.inPurchaseModal && r.enabled !== false && canViewReport(r)
+  );
 
   return (
     <GlobalModalPortal isOpen={isOpen}>
@@ -50,7 +61,9 @@ export default function PurchaseReportsModal({
               <FileText className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold">Purchase & Procurement Audit Reports</h2>
+              <h2 className="text-base font-bold">
+                {getWindowTitle(WINDOW_IDS.PURCHASE_REPORTS, 'Purchase & Procurement Audit Reports')}
+              </h2>
               <p className="text-xs text-purple-200">
                 Official GST purchase registers, vendor payable schedules, and input tax credits
               </p>
@@ -91,105 +104,51 @@ export default function PurchaseReportsModal({
 
           {/* Pre-packaged Reports Cards */}
           <div className="space-y-3">
-            {/* 1. Master Inward Purchase Register */}
-            <div className="p-4 bg-white border border-slate-200 hover:border-purple-300 rounded-2xl flex items-center justify-between shadow-xs transition">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs">Master Inward Purchase Register</h4>
-                  <p className="text-[11px] text-slate-500">
-                    Comprehensive chronological listing of all purchase bills with taxable values and GST totals
-                  </p>
-                </div>
+            {visibleReports.length === 0 ? (
+              <div className="py-10 text-center text-slate-400">
+                No permitted purchase reports available.
               </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => downloadReport('xlsx', 'all')}
-                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadReport('pdf', 'all')}
-                  className="px-2.5 py-1.5 bg-purple-50 hover:bg-purple-600 text-purple-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadReport('csv', 'all')}
-                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  CSV
-                </button>
-              </div>
-            </div>
-
-            {/* 2. Outstanding Accounts Payable Schedule */}
-            <div className="p-4 bg-white border border-slate-200 hover:border-rose-300 rounded-2xl flex items-center justify-between shadow-xs transition">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-700 flex items-center justify-center">
-                  <IndianRupee className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs">Overdue Accounts Payable Schedule</h4>
-                  <p className="text-[11px] text-slate-500">
-                    Vendor balances that have exceeded the credit period, with aging and pending dues
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => downloadReport('xlsx', 'overdue')}
-                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadReport('pdf', 'overdue')}
-                  className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  PDF
-                </button>
-              </div>
-            </div>
-
-            {/* 3. GST Input Tax Credit (ITC) Purchase Report */}
-            <div className="p-4 bg-white border border-slate-200 hover:border-blue-300 rounded-2xl flex items-center justify-between shadow-xs transition">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-xs">GST Input Tax Credit (ITC) Purchase Report</h4>
-                  <p className="text-[11px] text-slate-500">
-                    B2B purchase register formatted for GSTR-2B reconciliation with CGST, SGST & IGST breakdown
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => downloadReport('xlsx', 'all')}
-                  className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadReport('pdf', 'all')}
-                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-lg font-bold text-[11px] transition"
-                >
-                  PDF
-                </button>
-              </div>
-            </div>
+            ) : (
+              visibleReports.map((rep) => {
+                const Icon = rep.icon || FileText;
+                return (
+                  <div
+                    key={rep.id}
+                    className="p-4 bg-white border border-slate-200 hover:border-purple-300 rounded-2xl flex items-center justify-between shadow-xs transition"
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-700 flex items-center justify-center">
+                        <Icon className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-xs">{rep.name}</h4>
+                        <p className="text-[11px] text-slate-500">{rep.description}</p>
+                      </div>
+                    </div>
+                    {canExport && (
+                      <div className="flex items-center gap-1.5">
+                        {(rep.formats || ['xlsx', 'pdf']).map((fmt) => (
+                          <button
+                            key={fmt}
+                            type="button"
+                            onClick={() => downloadReport(fmt, rep)}
+                            className={`px-2.5 py-1.5 rounded-lg font-bold text-[11px] transition uppercase ${
+                              fmt === 'xlsx'
+                                ? 'bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white'
+                                : fmt === 'pdf'
+                                ? 'bg-purple-50 hover:bg-purple-600 text-purple-700 hover:text-white'
+                                : 'bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white'
+                            }`}
+                          >
+                            {fmt === 'xlsx' ? 'Excel' : fmt.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
 
           {/* Close */}

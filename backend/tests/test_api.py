@@ -91,7 +91,7 @@ class TestBackendAPI(unittest.TestCase):
         self.assertIn("mobile", c)
 
     def test_07_doctors_routes(self):
-        from backend.routes.doctor_routes import list_doctors, create_doctor, DoctorCreateRequest
+        from backend.routes.doctor_routes import list_doctors, create_doctor, DoctorFullRequest
         res = list_doctors()
         self.assertTrue(res["success"])
         self.assertGreater(res["count"], 0)
@@ -100,20 +100,22 @@ class TestBackendAPI(unittest.TestCase):
         self.assertIn("specialization", d)
 
     def test_08_suppliers_routes(self):
+        import uuid
         from backend.routes.supplier_routes import list_suppliers, create_supplier, SupplierCreateOrUpdateRequest
-        # Test creating a supplier
+        rand_id = uuid.uuid4().hex[:6]
+        # Test creating a supplier with unique contact to avoid duplication constraint errors
         sup_req = SupplierCreateOrUpdateRequest(
-            companyName="Astraea Pharma Distributors",
+            companyName=f"Astraea Pharma {rand_id}",
             contactPerson="Rajesh Sharma",
-            phone="9876543210",
-            email="orders@astraeapharma.com",
+            phone=f"98{uuid.uuid4().int % 100000000:08d}",
+            email=f"orders_{rand_id}@astraeapharma.com",
             address="Plot 42, MIDC Industrial Area, Pune",
-            gstin="27ABCDE1234F1Z5",
-            dlNumber="MH-PUN-SUP-1234"
+            gstin=f"27ABCDE{uuid.uuid4().int % 10000:04d}F1Z5",
+            dlNumber=f"MH-PUN-SUP-{rand_id}"
         )
         created = create_supplier(sup_req)
         self.assertTrue(created["success"])
-        self.assertEqual(created["supplier"]["companyName"], "Astraea Pharma Distributors")
+        self.assertIn("Astraea Pharma", created["supplier"]["companyName"])
 
         # Now list suppliers
         res = list_suppliers()

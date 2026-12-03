@@ -1,28 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Search,
   Command,
-  ShoppingCart,
-  Truck,
-  RotateCcw,
-  Boxes,
-  Users,
-  Building2,
-  BarChart3,
-  BookOpen,
-  FileSpreadsheet,
-  Download,
-  Upload,
-  Sparkles,
-  X,
-  CreditCard,
-  DollarSign,
-  Palette,
-  Shield
+  X
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
 import { useModules } from '../context/ModuleContext';
-import { useAuth } from '../context/AuthContext';
+import { getSortedMenus, UTILITY_COMMANDS } from '../config/kmenu';
+import { getWindowTitle, WINDOW_IDS } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function QuickMenuModal({
@@ -38,150 +22,39 @@ export default function QuickMenuModal({
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef(null);
 
-  const { isModuleEnabled, canAccessModule } = useModules();
-  const { user } = useAuth();
-  const role = (user?.role || '').toUpperCase().trim();
-  const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
+  const { canViewMenu } = useModules();
 
+  const handlers = {
+    onOpenDayBook,
+    onOpenContactBook,
+    onOpenAccountLedger,
+    onOpenAI
+  };
+
+  // Build quick options directly from kmenu.jsx without duplicating menu definitions
   const menuOptions = [
-    {
-      id: 'billing',
-      moduleId: 'billing',
-      title: 'Voucher Entry - Counter Sale',
-      category: 'Transactions',
-      hotkey: 'F8 / F11',
-      icon: ShoppingCart,
-      action: () => setTab('billing')
-    },
-    {
-      id: 'purchases',
-      moduleId: 'purchases',
-      title: 'Voucher Entry - Inward Purchase',
-      category: 'Transactions',
-      hotkey: 'F9',
-      icon: Truck,
-      action: () => setTab('purchases')
-    },
-    {
-      id: 'returns',
-      moduleId: 'patient_returns',
-      title: 'Voucher Entry - Sales Return & Credit Note',
-      category: 'Transactions',
-      hotkey: 'F10',
-      icon: RotateCcw,
-      action: () => setTab('returns')
-    },
-    {
-      id: 'daybook',
-      moduleId: 'accounts',
-      title: 'Day Book (Cash & Register Summary)',
-      category: 'Accounting',
-      hotkey: 'Ctrl+Alt+B',
-      icon: DollarSign,
-      action: () => onOpenDayBook && onOpenDayBook()
-    },
-    {
-      id: 'account_ledger',
-      moduleId: 'accounts',
-      title: 'Account Ledger (Party Outstanding Due)',
-      category: 'Accounting',
-      hotkey: 'Ctrl+Alt+L',
-      icon: CreditCard,
-      action: () => onOpenAccountLedger && onOpenAccountLedger()
-    },
-    {
-      id: 'contacts',
-      moduleId: 'customers',
-      title: 'General Contact Book (Customers & Suppliers)',
-      category: 'Directories',
-      hotkey: 'Ctrl+Alt+G',
-      icon: Users,
-      action: () => onOpenContactBook && onOpenContactBook()
-    },
-    {
-      id: 'inventory',
-      moduleId: 'inventory',
-      title: 'Product Stock & Expiry Surveillance',
-      category: 'Inventory',
-      hotkey: 'Ctrl+Alt+K',
-      icon: Boxes,
-      action: () => setTab('inventory')
-    },
-    {
-      id: 'reports',
-      moduleId: 'reports',
-      title: 'Criterion Sale & GST Tax Report',
-      category: 'Reports',
-      hotkey: 'Ctrl+Alt+I',
-      icon: BarChart3,
-      action: () => setTab('reports')
-    },
-    {
-      id: 'ai_copilot',
-      moduleId: 'ai_copilot',
-      title: 'ChatGPT Medical AI Assistant',
-      category: 'AI Assistant',
-      hotkey: 'Ctrl+Space / F4',
-      icon: Sparkles,
-      action: () => onOpenAI && onOpenAI()
-    },
-    {
-      id: 'customers',
-      moduleId: 'customers',
-      title: 'Customer Info & Loyalty Accounts',
-      category: 'Directories',
-      hotkey: 'Alt+H',
-      icon: Users,
-      action: () => setTab('customers')
-    },
-    {
-      id: 'suppliers',
-      moduleId: 'suppliers',
-      title: 'Supplier Info & Distributor Directory',
-      category: 'Directories',
-      hotkey: 'F9',
-      icon: Building2,
-      action: () => setTab('suppliers')
-    },
-    {
-      id: 'stock_adjust',
-      moduleId: 'inventory',
-      title: 'Opening Stock & Adjustment Entry',
-      category: 'Inventory',
-      hotkey: 'Shift+F10',
-      icon: Boxes,
-      action: () => setTab('inventory')
-    },
-    {
-      id: 'appearance',
-      moduleId: 'appearance',
-      title: 'Appearance, Themes & UI Customization',
-      category: 'Settings',
-      hotkey: 'Alt+A',
-      icon: Palette,
-      action: () => setTab('appearance')
-    },
-    {
-      id: 'modules',
-      moduleId: 'system_settings',
-      title: 'Module Activation & Access Control',
-      category: 'Administration',
-      hotkey: 'Ctrl+Shift+M',
-      icon: Shield,
-      action: () => setTab('modules')
-    }
+    ...getSortedMenus({ includeDisabled: false }).map((m) => ({
+      ...m,
+      title: m.name,
+      hotkey: m.hotkey || '',
+      action: () => setTab(m.tab, m.subTab || null, m)
+    })),
+    ...UTILITY_COMMANDS.filter((c) => c.enabled !== false).map((c) => ({
+      ...c,
+      title: c.name,
+      hotkey: c.hotkey || '',
+      action: () => handlers[c.handlerKey] && handlers[c.handlerKey]()
+    }))
   ];
 
   const filtered = menuOptions.filter((item) => {
-    const modId = item.moduleId || item.id;
-    // Check module status and access
-    if (canAccessModule && !canAccessModule(modId)) return false;
-    if (isModuleEnabled && !isModuleEnabled(modId) && !isAdmin) return false;
-
+    if (!canViewMenu(item)) return false;
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
     return (
-      item.title.toLowerCase().includes(search.toLowerCase()) ||
-      item.category.toLowerCase().includes(search.toLowerCase()) ||
-      item.hotkey.toLowerCase().includes(search.toLowerCase())
+      item.title.toLowerCase().includes(q) ||
+      (item.category || '').toLowerCase().includes(q) ||
+      (item.hotkey || '').toLowerCase().includes(q)
     );
   });
 
@@ -300,17 +173,19 @@ export default function QuickMenuModal({
                         </div>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${
-                          isSelected
-                            ? 'bg-emerald-700 text-emerald-100 border-emerald-500'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
-                        }`}
-                      >
-                        {item.hotkey}
-                      </span>
-                    </div>
+                    {item.hotkey && (
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold border ${
+                            isSelected
+                              ? 'bg-emerald-700 text-emerald-100 border-emerald-500'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          {item.hotkey}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -319,7 +194,7 @@ export default function QuickMenuModal({
 
           {/* Status Footer */}
           <div className="shrink-0 p-3 bg-slate-50 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between font-sans">
-            <span>Quick Command Palette</span>
+            <span>{getWindowTitle(WINDOW_IDS.QUICK_MENU, 'Quick Command Palette')}</span>
             <span>{filtered.length} actions available</span>
           </div>
         </div>

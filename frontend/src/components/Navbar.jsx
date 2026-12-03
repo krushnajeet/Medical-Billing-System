@@ -148,14 +148,14 @@ export default function Navbar({ onOpenAI }) {
             className="flex items-center gap-2 pl-1.5 pr-2 py-1 rounded-lg hover:bg-slate-100 border border-transparent hover:border-slate-200 transition active:scale-95"
           >
             <div className="w-7 h-7 rounded-lg bg-slate-900 text-white font-bold text-xs flex items-center justify-center uppercase">
-              {user?.fullName?.charAt(0) || user?.username?.charAt(0) || 'U'}
+              {user?.fullName?.charAt(0) || user?.username?.charAt(0) || 'A'}
             </div>
             <div className="text-left hidden sm:block">
               <div className="text-xs font-bold text-slate-900 leading-none">
-                {user?.fullName || user?.username || 'Staff'}
+                {user?.fullName || user?.username || 'System Administrator'}
               </div>
-              <div className="text-[10px] font-semibold text-emerald-600 capitalize leading-none mt-0.5">
-                {user?.role || 'Pharmacist'}
+              <div className="text-[10px] font-semibold text-emerald-600 uppercase leading-none mt-0.5">
+                {user?.role || 'ADMIN'}
               </div>
             </div>
             <ChevronDown className="w-3 h-3 text-slate-400" />

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function PurchaseReturnDetailModal({ returnData, onClose, onRefresh }) {
   const [cancelling, setCancelling] = useState(false);
@@ -49,11 +50,16 @@ export default function PurchaseReturnDetailModal({ returnData, onClose, onRefre
   const isOptionC = returnData.returnType === 'SEPARATE_SUPPLIER_RETURN';
   const isUnverified = isOptionC && !returnData.isOriginalPurchaseVerified;
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
-    const url = api.getPurchaseReturnDebitNotePdfUrl(returnData.returnNumber || returnData.id);
-    window.open(url, '_blank');
-    setDownloadingPdf(false);
+    try {
+      const url = api.getPurchaseReturnDebitNotePdfUrl(returnData.returnNumber || returnData.id);
+      await api.downloadFile(url, `${returnData.returnNumber || 'purchase-return'}.pdf`, true);
+    } catch (err) {
+      alert(err.message || 'Failed to open Purchase Return Debit Note PDF');
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleApprove = async () => {
@@ -184,7 +190,7 @@ export default function PurchaseReturnDetailModal({ returnData, onClose, onRefre
                   </span>
                 </div>
                 <p className="text-xs text-rose-200/80">
-                  Vendor Debit Note & Return Voucher Details
+                  {getWindowTitle(WINDOW_IDS.SUPPLIER_RETURN_DETAILS)} — Vendor Debit Note &amp; Return Voucher Details
                 </p>
               </div>
             </div>

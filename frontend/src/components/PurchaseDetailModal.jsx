@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function PurchaseDetailModal({
@@ -77,10 +78,14 @@ export default function PurchaseDetailModal({
     }
   };
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
     if (!purchase) return;
     const pid = purchase.id || purchase.purchaseInvoiceNumber;
-    window.open(`/api/purchases/${pid}/pdf`, '_blank');
+    try {
+      await api.downloadFile(`/api/purchases/${pid}/pdf`, `purchase_${pid}.pdf`, true);
+    } catch (err) {
+      alert('Failed to open PDF: ' + err.message);
+    }
   };
 
   const formatCurrency = (val) => {
@@ -102,7 +107,7 @@ export default function PurchaseDetailModal({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-black tracking-tight font-mono">
-                  {purchase?.purchaseInvoiceNumber || 'Inward Purchase Bill'}
+                  {purchase?.purchaseInvoiceNumber || getWindowTitle(WINDOW_IDS.PURCHASE_DETAILS, 'Purchase Details')}
                 </h2>
                 {purchase && (
                   <>
@@ -381,22 +386,22 @@ export default function PurchaseDetailModal({
                             </div>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <a
-                              href={`/api/purchases/${pid}/attachments/${att.id}/view`}
-                              target="_blank"
-                              rel="noreferrer"
+                            <button
+                              type="button"
+                              onClick={() => api.downloadFile(`/api/purchases/${pid}/attachments/${att.id}/view`, att.filename, true).catch((err) => alert(err.message || 'Failed to open attachment'))}
                               className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
                               title="View Document"
                             >
                               <Eye className="w-4 h-4" />
-                            </a>
-                            <a
-                              href={`/api/purchases/${pid}/attachments/${att.id}/download`}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => api.downloadFile(`/api/purchases/${pid}/attachments/${att.id}/download`, att.filename).catch((err) => alert(err.message || 'Failed to download attachment'))}
                               className="p-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 transition"
                               title="Download Original"
                             >
                               <Download className="w-4 h-4" />
-                            </a>
+                            </button>
                           </div>
                         </div>
                       );

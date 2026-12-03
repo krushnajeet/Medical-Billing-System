@@ -15,6 +15,7 @@ import {
   ArrowLeft
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function MedicineImportModal({
@@ -158,7 +159,7 @@ export default function MedicineImportModal({
             </div>
             <div>
               <h3 className="font-black text-base leading-tight">
-                {step === 'upload' && 'Import Medicines & Inventory Batches'}
+                {step === 'upload' && getWindowTitle(WINDOW_IDS.IMPORT_MEDICINES, 'Import Medicines')}
                 {step === 'preview' && `Import Preview: ${file?.name || 'Uploaded File'}`}
                 {step === 'summary' && 'Import Execution Summary'}
               </h3>
@@ -245,22 +246,22 @@ export default function MedicineImportModal({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <a
-                    href="/api/medicines/templates/xlsx"
-                    download="medicine_import_template.xlsx"
+                  <button
+                    type="button"
+                    onClick={() => api.downloadFile('/api/medicines/templates/xlsx', 'medicine_import_template.xlsx').catch((err) => setError(err.message || 'Failed to download template'))}
                     className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-emerald-700 font-bold text-xs rounded-xl border border-emerald-200 transition flex items-center gap-1.5 shadow-2xs"
                   >
                     <Download className="w-3.5 h-3.5 text-emerald-600" />
                     <span>Excel (.xlsx)</span>
-                  </a>
-                  <a
-                    href="/api/medicines/templates/csv"
-                    download="medicine_import_template.csv"
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => api.downloadFile('/api/medicines/templates/csv', 'medicine_import_template.csv').catch((err) => setError(err.message || 'Failed to download template'))}
                     className="px-3.5 py-1.5 bg-white hover:bg-slate-100 text-blue-700 font-bold text-xs rounded-xl border border-blue-200 transition flex items-center gap-1.5 shadow-2xs"
                   >
                     <Download className="w-3.5 h-3.5 text-blue-600" />
                     <span>CSV Template</span>
-                  </a>
+                  </button>
                 </div>
               </div>
             </div>

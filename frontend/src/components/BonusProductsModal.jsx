@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X, Gift, Sparkles, Tag, Check } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function BonusProductsModal({ isOpen, onClose, onApplyScheme }) {
@@ -44,7 +45,7 @@ export default function BonusProductsModal({ isOpen, onClose, onApplyScheme }) {
               </div>
               <div>
                 <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2">
-                  <span>Active Bonus Schemes & Free Goods</span>
+                  <span>{getWindowTitle(WINDOW_IDS.BONUS_PRODUCTS, 'Active Bonus Schemes & Free Goods')}</span>
                 </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   Current manufacturer discount deals & free stock incentives

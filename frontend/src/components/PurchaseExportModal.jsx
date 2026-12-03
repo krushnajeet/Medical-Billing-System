@@ -9,7 +9,9 @@ import {
   Truck,
   ShieldCheck
 } from 'lucide-react';
+import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function PurchaseExportModal({
@@ -26,7 +28,7 @@ export default function PurchaseExportModal({
   const [scope, setScope] = useState('all'); // 'all' | 'filtered' | 'overdue'
   const [downloading, setDownloading] = useState(false);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     posSound.playClick();
     setDownloading(true);
 
@@ -43,10 +45,14 @@ export default function PurchaseExportModal({
 
     const qs = params.toString() ? `?${params.toString()}` : '';
     const downloadUrl = `/api/purchases/export/${format}${qs}`;
-
-    window.open(downloadUrl, '_blank');
-    setDownloading(false);
-    onClose();
+    try {
+      await api.downloadFile(downloadUrl, `purchases_export.${format}`);
+      onClose();
+    } catch (err) {
+      alert('Export failed: ' + err.message);
+    } finally {
+      setDownloading(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -61,7 +67,9 @@ export default function PurchaseExportModal({
               <Download className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold">Export Inward Purchase Register</h2>
+              <h2 className="text-base font-bold">
+                {getWindowTitle(WINDOW_IDS.EXPORT_PURCHASES, 'Export Purchases')}
+              </h2>
               <p className="text-xs text-slate-300">
                 Total Available Records: <strong>{totalPurchasesCount}</strong>
               </p>

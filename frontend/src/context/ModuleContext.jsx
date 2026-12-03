@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import { api } from '../api';
 import { useAuth } from './AuthContext';
 import { posSound } from '../utils/sound';
+import { getMenuById } from '../config/kmenu';
+import { getWindowById, getReportById } from '../config/mmenu';
 
 const ModuleContext = createContext();
 
@@ -128,6 +130,115 @@ export function ModuleProvider({ children }) {
   );
 
   /**
+   * Evaluates whether the current user can see/access a specific menu or submenu from kmenu.jsx.
+   * Disabled menus (`enabled: false`) never appear in the sidebar.
+   */
+  const canViewMenu = useCallback(
+    (menuOrId) => {
+      const menu = typeof menuOrId === 'string' ? getMenuById(menuOrId) : menuOrId;
+      if (!menu || menu.enabled === false) return false;
+      if (!isAuthenticated) return false;
+
+      const role = (user?.role || '').toUpperCase().trim();
+      const isSuperAdmin = role === 'SUPER_ADMIN';
+      const isAdmin = role === 'ADMIN' || isSuperAdmin;
+
+      const modId = menu.moduleId;
+      if (modId) {
+        if (!isModuleEnabled(modId) && !isAdmin) return false;
+
+        // Check explicit granular overrides (DENY overrides ALLOW)
+        const ovr = effectivePermissions?.[modId]?.resourceOverrides || {};
+        if (!isSuperAdmin) {
+          if (ovr[`menu:${menu.id}`] === false || ovr.view_menu === false) return false;
+          if (ovr[`menu:${menu.id}`] === true) return isModuleEnabled(modId);
+        }
+
+        if (!isAdmin) {
+          if (!canAccessModule(modId)) return false;
+          if (menu.requiredPermission && !hasPermission(modId, menu.requiredPermission)) {
+            return false;
+          }
+        }
+      }
+
+      return true;
+    },
+    [isAuthenticated, user, isModuleEnabled, canAccessModule, hasPermission, effectivePermissions]
+  );
+
+  /**
+   * Evaluates whether the current user can open a specific window/modal/dialog from mmenu.jsx.
+   */
+  const canOpenWindow = useCallback(
+    (windowOrId, actionOverride = null) => {
+      const win = typeof windowOrId === 'string' ? getWindowById(windowOrId) : windowOrId;
+      if (!win || win.enabled === false) return false;
+      if (!isAuthenticated) return false;
+
+      const role = (user?.role || '').toUpperCase().trim();
+      const isSuperAdmin = role === 'SUPER_ADMIN';
+      const isAdmin = role === 'ADMIN' || isSuperAdmin;
+
+      const modId = win.moduleId;
+      if (!modId) return true;
+      if (!isModuleEnabled(modId)) return false;
+
+      const ovr = effectivePermissions?.[modId]?.resourceOverrides || {};
+      if (!isSuperAdmin) {
+        if (ovr[`window:${win.id}`] === false || ovr.open_window === false) return false;
+        if (ovr[`window:${win.id}`] === true) return true;
+      }
+
+      if (isAdmin) return true;
+
+      const reqAction = actionOverride || win.requiredPermission || 'view';
+      return hasPermission(modId, reqAction);
+    },
+    [isAuthenticated, user, isModuleEnabled, hasPermission, effectivePermissions]
+  );
+
+  /**
+   * Evaluates whether the current user can view/run a specific report from mmenu.jsx.
+   */
+  const canViewReport = useCallback(
+    (reportOrId) => {
+      const rep = typeof reportOrId === 'string' ? getReportById(reportOrId) : reportOrId;
+      if (!rep || rep.enabled === false) return false;
+      if (!isAuthenticated) return false;
+
+      const role = (user?.role || '').toUpperCase().trim();
+      const isSuperAdmin = role === 'SUPER_ADMIN';
+      const isAdmin = role === 'ADMIN' || isSuperAdmin;
+
+      const modId = rep.moduleId || 'reports';
+      if (!isModuleEnabled(modId)) return false;
+
+      const ovrMod = effectivePermissions?.[modId]?.resourceOverrides || {};
+      const ovrRep = effectivePermissions?.reports?.resourceOverrides || {};
+      if (!isSuperAdmin) {
+        if (
+          ovrMod[`report:${rep.id}`] === false ||
+          ovrRep[`report:${rep.id}`] === false ||
+          ovrMod.view_report === false ||
+          ovrRep.view_report === false
+        ) {
+          return false;
+        }
+        if (ovrMod[`report:${rep.id}`] === true || ovrRep[`report:${rep.id}`] === true) {
+          return true;
+        }
+      }
+
+      if (isAdmin) return true;
+
+      const reqAction = rep.requiredPermission || 'view';
+      return hasPermission(modId, reqAction) || hasPermission('reports', reqAction);
+    },
+    [isAuthenticated, user, isModuleEnabled, hasPermission, effectivePermissions]
+  );
+
+  /**
    * Administrative control to toggle module ON or OFF
    */
   const toggleModuleStatus = async (moduleId, isEnabled, force = false, reason = '') => {
@@ -157,6 +268,9 @@ export function ModuleProvider({ children }) {
         isModuleEnabled,
         canAccessModule,
         hasPermission,
+        canViewMenu,
+        canOpenWindow,
+        canViewReport,
         toggleModuleStatus,
         refreshModules: loadModules
       }}

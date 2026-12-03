@@ -1,375 +1,179 @@
 import React, { useState, useEffect } from 'react';
-import { api } from '../api';
-import { useContextShortcuts } from '../context/ShortcutContext';
 import {
-  Settings,
-  Building2,
-  Printer,
-  ShieldCheck,
-  Database,
-  Download,
-  Upload,
-  CheckCircle2,
-  QrCode,
-  Save,
-  Server,
-  Palette,
-  Shield
+  Settings, ChevronRight, Search, Keyboard
 } from 'lucide-react';
+import { useContextShortcuts } from '../context/ShortcutContext';
+import { useModules } from '../context/ModuleContext';
 import { posSound } from '../utils/sound';
-import AppearanceSettingsPage from './AppearanceSettingsPage';
-import ModuleManagementPage from './ModuleManagementPage';
+import { MENU_IDS, getMenuName, getSettingsSubmenus } from '../config/kmenu';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
-export default function SettingsPage() {
-  const [subTab, setSubTab] = useState('general');
-  const [settings, setSettings] = useState({
-    storeName: 'Aarogyam Pharmacy & Clinic',
-    tagline: 'Retail Pharmacy & Healthcare Solutions',
-    address: 'Shop #4, Galaxy Medical Complex, Main Road',
-    phone: '+91 98765 43210',
-    email: 'contact@aarogyampharmacy.com',
-    gstin: '27AAAAA0000A1Z5',
-    drugLicense: 'MH-MZ4-142857 / 142858',
-    receiptFooter: 'Medicines once sold cannot be returned without bill.',
-    printerWidth: '80mm',
-    upiVpa: 'aarogyam@upi',
-    defaultDiscount: 0,
-    enableRoundOff: true
-  });
-  const [loading, setLoading] = useState(true);
-  const [savedSuccess, setSavedSuccess] = useState(false);
-  const [backupLoading, setBackupLoading] = useState(false);
+// Settings sub-pages
+import GeneralSettings from './settings/GeneralSettings';
+import BillingSettings from './settings/BillingSettings';
+import InventorySettings from './settings/InventorySettings';
+import BackupRestoreSettings from './settings/BackupRestoreSettings';
+import AppearanceSettingsPage from './AppearanceSettingsPage';
+import SecuritySettings from './settings/SecuritySettings';
+
+function PageFor({ category, onOpenShortcuts }) {
+  switch (category) {
+    case 'general':    return <GeneralSettings />;
+    case 'appearance': return <AppearanceSettingsPage embedded initialSection="presets" />;
+    case 'fonts':      return <AppearanceSettingsPage embedded initialSection="fonts" />;
+    case 'billing':    return <BillingSettings />;
+    case 'inventory':  return <InventorySettings />;
+    case 'security':   return <SecuritySettings />;
+    case 'backup':     return <BackupRestoreSettings />;
+    case 'shortcuts':
+      return (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
+            <Keyboard className="w-6 h-6" />
+          </div>
+          <div>
+            <h3 className="text-base font-black text-slate-900">
+              {getWindowTitle(WINDOW_IDS.SHORTCUT_SETTINGS, 'Shortcut Settings')}
+            </h3>
+            <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+              View, customize, or reset keyboard hotkeys across billing, inventory, returns, and navigation.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              posSound.playClick();
+              onOpenShortcuts && onOpenShortcuts();
+            }}
+            className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition"
+          >
+            Open {getWindowTitle(WINDOW_IDS.SHORTCUT_SETTINGS, 'Shortcut Settings')}
+          </button>
+        </div>
+      );
+    default:
+      return <div className="text-xs text-slate-400 py-10 text-center">Select a settings category</div>;
+  }
+}
+
+export default function SettingsPage({ initialCategory = null, navTs = 0, onOpenShortcuts }) {
+  const { canViewMenu, canOpenWindow } = useModules();
+  const [activeCategory, setActiveCategory] = useState(initialCategory || 'general');
+  const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
-    async function load() {
-      try {
-        setLoading(true);
-        const res = await api.getSettings();
-        if (res.success && res.settings) {
-          setSettings(res.settings);
-        }
-      } catch (err) {
-        console.error('Failed to load settings:', err);
-      } finally {
-        setLoading(false);
-      }
+    if (initialCategory) {
+      setActiveCategory(initialCategory);
     }
-    load();
-  }, []);
+  }, [initialCategory, navTs]);
 
-  const handleSave = async (e) => {
-    if (e && e.preventDefault) e.preventDefault();
-    try {
-      await api.updateSettings(settings);
-      posSound.playSuccess();
-      setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 3000);
-    } catch (err) {
-      alert(`Failed to save settings: ${err.message || 'Server error'}`);
-    }
-  };
-
-  const handleExportJSON = async () => {
-    posSound.playClick();
-    try {
-      const res = await api.exportDatabase();
-      const blob = new Blob([JSON.stringify(res, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `Aarogyam_DB_Snapshot_${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } catch (err) {
-      alert('Export failed: ' + err.message);
-    }
-  };
-
-  const handleCreateServerBackup = async () => {
-    setBackupLoading(true);
-    posSound.playClick();
-    try {
-      const res = await api.createLocalBackup();
-      posSound.playSuccess();
-      alert(`Server backup archived successfully: ${res.backupFile || 'Complete'}`);
-    } catch (err) {
-      alert('Backup failed: ' + err.message);
-    } finally {
-      setBackupLoading(false);
-    }
-  };
-
-  // Centralized Shortcuts Registration for Settings
-  useContextShortcuts(
-    'settings',
-    {
-      'settings.save': (e) => {
-        handleSave(e);
-      },
-      'settings.backup': () => {
-        handleCreateServerBackup();
-      },
-      'settings.refresh': () => {
+  useContextShortcuts('settings', {
+    'settings.save': () => {},
+    'settings.backup': () => {
+      if (canOpenWindow(WINDOW_IDS.BACKUP_SETTINGS)) {
+        setActiveCategory('backup');
         posSound.playClick();
-        load();
       }
     },
-    [settings]
-  );
+  }, [canOpenWindow]);
+
+  const navItems = getSettingsSubmenus().filter((item) => {
+    if (!canViewMenu(item)) return false;
+    if (item.windowId && !canOpenWindow(item.windowId)) return false;
+    return true;
+  });
+
+  const filteredNav = navItems.filter((item) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      (item.shortLabel || item.name).toLowerCase().includes(q) ||
+      item.name.toLowerCase().includes(q) ||
+      (item.description || '').toLowerCase().includes(q)
+    );
+  });
+
+  const activeNavItem = navItems.find((i) => i.subTab === activeCategory);
+  const activeTitle = activeNavItem?.windowId
+    ? getWindowTitle(activeNavItem.windowId, activeNavItem.name)
+    : activeNavItem?.name || activeCategory;
 
   return (
-    <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto select-none animate-fade-in">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Pharmacy Settings & Governance</span>
-            <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold uppercase">
-              System Config
-            </span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Store identity, drug license registration, appearance themes & database backups
-          </p>
-        </div>
-
-        {savedSuccess && subTab === 'general' && (
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-            <span>Settings Saved!</span>
+    <div className="flex h-full min-h-0 select-none animate-fade-in" style={{ maxHeight: 'calc(100vh - 64px)' }}>
+      {/* Sidebar */}
+      <aside className="w-64 flex-shrink-0 bg-slate-50 border-r border-slate-200 flex flex-col overflow-hidden">
+        <div className="p-4 border-b border-slate-200">
+          <div className="flex items-center gap-2 mb-3">
+            <Settings className="w-5 h-5 text-slate-700" />
+            <h2 className="font-black text-slate-900 text-sm">
+              {getMenuName(MENU_IDS.SETTINGS, 'Settings')}
+            </h2>
           </div>
-        )}
-      </div>
-
-      {/* Settings Sub-Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-        <button
-          type="button"
-          onClick={() => {
-            posSound.playClick();
-            setSubTab('general');
-          }}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-            subTab === 'general'
-              ? 'bg-slate-900 text-white shadow-md'
-              : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <Building2 className="w-4 h-4" />
-          <span>Store Profile & Hardware</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            posSound.playClick();
-            setSubTab('appearance');
-          }}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-            subTab === 'appearance'
-              ? 'bg-emerald-600 text-white shadow-md'
-              : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <Palette className="w-4 h-4" />
-          <span>Appearance & Customization</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            posSound.playClick();
-            setSubTab('modules');
-          }}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all ${
-            subTab === 'modules'
-              ? 'bg-indigo-600 text-white shadow-md'
-              : 'bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200'
-          }`}
-        >
-          <Shield className="w-4 h-4" />
-          <span>Modules & Access Control</span>
-        </button>
-      </div>
-
-      {subTab === 'appearance' ? (
-        <AppearanceSettingsPage />
-      ) : subTab === 'modules' ? (
-        <ModuleManagementPage />
-      ) : (
-        <div className="space-y-6 max-w-5xl">
-          <form onSubmit={handleSave} className="space-y-6">
-        {/* Pharmacy Profile */}
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-soft space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <Building2 className="w-5 h-5 text-emerald-600" />
-            <h3 className="font-extrabold text-slate-900 text-sm">Pharmacy Store Profile</h3>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Pharmacy / Trade Name *</label>
-              <input
-                type="text"
-                required
-                value={settings.storeName || ''}
-                onChange={(e) => setSettings({ ...settings, storeName: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-semibold"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Tagline / Subheading</label>
-              <input
-                type="text"
-                value={settings.tagline || ''}
-                onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">GSTIN Number</label>
-              <input
-                type="text"
-                value={settings.gstin || ''}
-                onChange={(e) => setSettings({ ...settings, gstin: e.target.value })}
-                placeholder="27AAAAA0000A1Z5"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono uppercase"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Drug License Numbers (DL 20B/21B)</label>
-              <input
-                type="text"
-                value={settings.drugLicense || ''}
-                onChange={(e) => setSettings({ ...settings, drugLicense: e.target.value })}
-                placeholder="MH-MZ4-142857 / 142858"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Contact Phone</label>
-              <input
-                type="text"
-                value={settings.phone || ''}
-                onChange={(e) => setSettings({ ...settings, phone: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono"
-              />
-            </div>
-
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Store Email Address</label>
-              <input
-                type="email"
-                value={settings.email || ''}
-                onChange={(e) => setSettings({ ...settings, email: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-              />
-            </div>
-
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 mb-1">Premises Address</label>
-              <input
-                type="text"
-                value={settings.address || ''}
-                onChange={(e) => setSettings({ ...settings, address: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-              />
-            </div>
+          <div className="relative">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search settings…"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            />
           </div>
         </div>
 
-        {/* POS & Thermal Hardware Settings */}
-        <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-soft space-y-4">
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <Printer className="w-5 h-5 text-blue-600" />
-            <h3 className="font-extrabold text-slate-900 text-sm">Hardware & Receipt Layout</h3>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Default Paper Roll Width</label>
-              <select
-                value={settings.printerWidth || '80mm'}
-                onChange={(e) => setSettings({ ...settings, printerWidth: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white font-bold"
+        <nav className="flex-1 overflow-y-auto p-2 space-y-0.5">
+          {filteredNav.map((item) => {
+            const Icon = item.icon || Settings;
+            const catId = item.subTab;
+            const active = activeCategory === catId;
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  posSound.playClick();
+                  setActiveCategory(catId);
+                  setSearchQuery('');
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition group ${
+                  active
+                    ? 'bg-white border border-slate-200 shadow-sm'
+                    : 'hover:bg-white hover:border hover:border-slate-200'
+                }`}
               >
-                <option value="80mm">80mm (Standard Desktop Thermal Printer)</option>
-                <option value="58mm">58mm (Compact / Handheld Roll)</option>
-              </select>
-            </div>
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 ${active ? 'bg-slate-900' : 'bg-slate-100 group-hover:bg-slate-200'}`}>
+                  <Icon className={`w-4 h-4 ${active ? 'text-white' : (item.color || 'text-slate-600')}`} />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className={`text-xs font-black truncate ${active ? 'text-slate-900' : 'text-slate-700'}`}>
+                    {item.name}
+                  </div>
+                  <div className="text-xs text-slate-400 truncate">{item.description}</div>
+                </div>
+                {active && <ChevronRight className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />}
+              </button>
+            );
+          })}
+        </nav>
 
-            <div>
-              <label className="block font-bold text-slate-700 mb-1">Store UPI VPA (for Dynamic QR)</label>
-              <input
-                type="text"
-                value={settings.upiVpa || 'aarogyam@upi'}
-                onChange={(e) => setSettings({ ...settings, upiVpa: e.target.value })}
-                placeholder="pharmacy@okaxis"
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold"
-              />
-            </div>
+        <div className="p-3 border-t border-slate-200 text-center">
+          <p className="text-xs text-slate-400">Aarogyam ERP v2.0</p>
+        </div>
+      </aside>
 
-            <div className="sm:col-span-2">
-              <label className="block font-bold text-slate-700 mb-1">Receipt Footer Note</label>
-              <input
-                type="text"
-                value={settings.receiptFooter || ''}
-                onChange={(e) => setSettings({ ...settings, receiptFooter: e.target.value })}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
-              />
-            </div>
+      {/* Content Area */}
+      <main className="flex-1 overflow-y-auto p-6 bg-slate-50/50">
+        <div className="max-w-4xl mx-auto">
+          {/* Breadcrumb */}
+          <div className="flex items-center gap-2 mb-5 text-xs text-slate-500">
+            <Settings className="w-3.5 h-3.5" />
+            <span>{getMenuName(MENU_IDS.SETTINGS, 'Settings')}</span>
+            <ChevronRight className="w-3 h-3" />
+            <span className="font-bold text-slate-900">{activeTitle}</span>
           </div>
-        </div>
 
-        {/* Save Changes Button */}
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs rounded-xl shadow-md shadow-emerald-600/30 transition flex items-center gap-2"
-          >
-            <Save className="w-4 h-4" />
-            <span>Save All System Configurations</span>
-          </button>
+          <PageFor category={activeCategory} onOpenShortcuts={onOpenShortcuts} />
         </div>
-      </form>
-
-      {/* Database Safety & Snapshot Archive */}
-      <div className="bg-white rounded-3xl p-6 border border-slate-200/90 shadow-soft space-y-4">
-        <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-          <Database className="w-5 h-5 text-indigo-600" />
-          <h3 className="font-extrabold text-slate-900 text-sm">Database Resilience & Disaster Recovery</h3>
-        </div>
-
-        <div className="text-xs text-slate-500">
-          The database is stored with transactional atomic writes. You can trigger an instant snapshot or download a portable JSON dump for off-site backup.
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap pt-2">
-          <button
-            onClick={handleExportJSON}
-            className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition flex items-center gap-2"
-          >
-            <Download className="w-4 h-4 text-emerald-400" />
-            <span>Export Portable JSON Backup</span>
-          </button>
-
-          <button
-            onClick={handleCreateServerBackup}
-            disabled={backupLoading}
-            className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl transition flex items-center gap-2"
-          >
-            <Server className="w-4 h-4 text-slate-600" />
-            <span>{backupLoading ? 'Archiving...' : 'Create Server Snapshot'}</span>
-          </button>
-        </div>
-      </div>
-      </div>
-      )}
+      </main>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 const RETURN_REASONS = [
@@ -143,7 +144,9 @@ export default function PurchaseReturnModal({
               <RotateCcw className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold">Create Purchase Return / Debit Note</h2>
+              <h2 className="text-base font-bold">
+                {getWindowTitle(WINDOW_IDS.CREATE_SUPPLIER_RETURN, 'Create Supplier Return')}
+              </h2>
               <p className="text-xs text-amber-100">
                 Bill #{purchase.purchaseInvoiceNumber} • {purchase.supplierName}
               </p>

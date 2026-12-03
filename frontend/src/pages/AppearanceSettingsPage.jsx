@@ -1,5 +1,6 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useContextShortcuts } from '../context/ShortcutContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import {
   Palette,
   Sparkles,
@@ -31,7 +32,7 @@ import {
 import { useTheme, PRESET_THEMES, calculateContrastRatio } from '../context/ThemeContext';
 import { posSound } from '../utils/sound';
 
-export default function AppearanceSettingsPage() {
+export default function AppearanceSettingsPage({ embedded = false, initialSection = 'presets' }) {
   const {
     theme,
     savedTheme,
@@ -53,7 +54,13 @@ export default function AppearanceSettingsPage() {
   } = useTheme();
 
   // Active section tab
-  const [activeSection, setActiveSection] = useState('presets');
+  const [activeSection, setActiveSection] = useState(initialSection || 'presets');
+
+  useEffect(() => {
+    if (initialSection) {
+      setActiveSection(initialSection);
+    }
+  }, [initialSection]);
 
   // Centralized Shortcuts Registration for Appearance
   useContextShortcuts(
@@ -181,7 +188,9 @@ export default function AppearanceSettingsPage() {
           <div>
             <div className="flex items-center gap-2.5">
               <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                Appearance & Customization
+                {activeSection === 'fonts' || activeSection === 'typography'
+                  ? getWindowTitle(WINDOW_IDS.FONT_SETTINGS, 'Font Settings')
+                  : getWindowTitle(WINDOW_IDS.THEME_SETTINGS, 'Theme Settings')}
               </h1>
               <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Active: {PRESET_THEMES[theme.activeThemeId]?.name || theme.activeThemeId}

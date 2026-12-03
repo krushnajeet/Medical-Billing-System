@@ -21,6 +21,8 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { api } from '../api';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import { posSound } from '../utils/sound';
 import GlobalModalPortal from './GlobalModalPortal';
 
@@ -32,6 +34,7 @@ export default function InvoiceDetailModal({
   onInitiateReturn,
   onBillUpdated
 }) {
+  const { hasPermission, canOpenWindow } = useModules();
   const [sale, setSale] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -102,16 +105,24 @@ export default function InvoiceDetailModal({
 
   if (!isOpen) return null;
 
-  const handleOpenPdf = (duplicate = false) => {
+  const handleOpenPdf = async (duplicate = false) => {
     posSound.playClick();
     const id = sale?.id || sale?._id || sale?.invoiceNumber;
-    window.open(api.getSalePdfUrl(id, duplicate), '_blank');
+    try {
+      await api.downloadFile(api.getSalePdfUrl(id, duplicate), `invoice_${id}.pdf`, true);
+    } catch (err) {
+      alert('PDF open failed: ' + err.message);
+    }
   };
 
-  const handleOpenThermalPdf = (duplicate = false) => {
+  const handleOpenThermalPdf = async (duplicate = false) => {
     posSound.playClick();
     const id = sale?.id || sale?._id || sale?.invoiceNumber;
-    window.open(api.getSaleThermalPdfUrl(id, duplicate), '_blank');
+    try {
+      await api.downloadFile(api.getSaleThermalPdfUrl(id, duplicate), `thermal_${id}.pdf`, true);
+    } catch (err) {
+      alert('Thermal PDF open failed: ' + err.message);
+    }
   };
 
   // Cancel Bill Action
@@ -245,7 +256,7 @@ export default function InvoiceDetailModal({
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="font-black text-lg tracking-tight">
-                    Invoice #{sale?.invoiceNumber || invoiceNumber || 'INV-00000'}
+                    {getWindowTitle(WINDOW_IDS.BILL_DETAILS)} #{sale?.invoiceNumber || invoiceNumber || 'INV-00000'}
                   </h3>
                   {isCancelled ? (
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
@@ -281,33 +292,39 @@ export default function InvoiceDetailModal({
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleOpenPdf(false)}
-                className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
-                title="View & Download Official A4 Invoice PDF"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>A4 PDF</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenPdf(true)}
-                className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
-                title="Print Duplicate Invoice Copy with Watermark"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Duplicate Copy</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleOpenThermalPdf(false)}
-                className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
-                title="Print 80mm Thermal Slip"
-              >
-                <Printer className="w-3.5 h-3.5" />
-                <span>80mm Slip</span>
-              </button>
+              {hasPermission('billing', 'export') && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenPdf(false)}
+                  className="px-3 py-1.5 bg-teal-600 hover:bg-teal-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
+                  title="View & Download Official A4 Invoice PDF"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>A4 PDF</span>
+                </button>
+              )}
+              {hasPermission('billing', 'print') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPdf(true)}
+                    className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                    title="Print Duplicate Invoice Copy with Watermark"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Duplicate Copy</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenThermalPdf(false)}
+                    className="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                    title="Print 80mm Thermal Slip"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>80mm Slip</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={onClose}
@@ -449,7 +466,7 @@ export default function InvoiceDetailModal({
                         </div>
                       )}
                     </div>
-                    {outstanding > 0 && !isCancelled && (
+                    {outstanding > 0 && !isCancelled && (hasPermission('payments', 'add') || hasPermission('billing', 'edit')) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -615,36 +632,42 @@ export default function InvoiceDetailModal({
             <div className="flex items-center gap-2">
               {!isCancelled && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onInitiateReturn?.('full', sale?.invoiceNumber);
-                    }}
-                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Return Full Bill</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onInitiateReturn?.('partial', sale?.invoiceNumber);
-                    }}
-                    className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-teal-600" />
-                    <span>Return Items (Partial)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowCancelModal(true)}
-                    className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>Cancel Invoice</span>
-                  </button>
+                  {canOpenWindow(WINDOW_IDS.FULL_BILL_RETURN) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onInitiateReturn?.('full', sale?.invoiceNumber);
+                      }}
+                      className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-amber-600" />
+                      <span>Return Full Bill</span>
+                    </button>
+                  )}
+                  {canOpenWindow(WINDOW_IDS.PARTIAL_BILL_RETURN) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onInitiateReturn?.('partial', sale?.invoiceNumber);
+                      }}
+                      className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5 text-teal-600" />
+                      <span>Return Items (Partial)</span>
+                    </button>
+                  )}
+                  {hasPermission('billing', 'delete') && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelModal(true)}
+                      className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>Cancel Invoice</span>
+                    </button>
+                  )}
                 </>
               )}
             </div>

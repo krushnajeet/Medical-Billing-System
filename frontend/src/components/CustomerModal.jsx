@@ -20,6 +20,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 const INDIAN_STATES = [
@@ -86,12 +87,43 @@ export default function CustomerModal({
     discountPercent: 0,
     notes: '',
     status: 'ACTIVE',
-    registeredBy: 'System Administrator'
+    registeredBy: 'System Administrator',
+    customFields: {}
   });
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [formSchema, setFormSchema] = useState(null);
   const nameInputRef = useRef(null);
+
+  // Fetch published patient form schema for dynamic layout & custom fields
+  useEffect(() => {
+    if (isOpen) {
+      api.getFormDetail('patient_form').then(res => {
+        if (res && res.form) setFormSchema(res.form);
+      }).catch(() => {});
+    }
+  }, [isOpen]);
+
+  const isFieldInLayout = (key) => {
+    if (!formSchema || !formSchema.sections) return true;
+    for (const sec of formSchema.sections) {
+      const f = (sec.fields || []).find(fld => fld.fieldKey === key);
+      if (f) return f.isInLayout !== false;
+    }
+    return true;
+  };
+
+  const customFieldsList = [];
+  if (formSchema && formSchema.sections) {
+    for (const sec of formSchema.sections) {
+      for (const fld of (sec.fields || [])) {
+        if (fld.isCustom && fld.isInLayout !== false) {
+          customFieldsList.push(fld);
+        }
+      }
+    }
+  }
 
   // Sync form state whenever modal opens or customer changes
   useEffect(() => {
@@ -141,7 +173,8 @@ export default function CustomerModal({
           discountPercent: customer.discountPercent ?? 0,
           notes: customer.notes || '',
           status: customer.status || 'ACTIVE',
-          registeredBy: customer.registeredBy || 'System Administrator'
+          registeredBy: customer.registeredBy || 'System Administrator',
+          customFields: customer.customFields || customer.custom_fields || {}
         });
       } else {
         const initName = initialName || '';
@@ -188,7 +221,8 @@ export default function CustomerModal({
           discountPercent: 0,
           notes: '',
           status: 'ACTIVE',
-          registeredBy: 'System Administrator'
+          registeredBy: 'System Administrator',
+          customFields: {}
         });
       }
       setTimeout(() => nameInputRef.current?.focus(), 150);
@@ -334,7 +368,9 @@ export default function CustomerModal({
               </div>
               <div>
                 <h3 className="font-black text-lg tracking-tight leading-tight">
-                  {customer ? 'Edit Customer & Patient Profile' : 'Register New Customer / Patient'}
+                  {customer
+                    ? getWindowTitle(WINDOW_IDS.EDIT_PATIENT, 'Edit Patient')
+                    : getWindowTitle(WINDOW_IDS.ADD_PATIENT, 'Add Patient')}
                 </h3>
                 <p className="text-xs text-teal-100 font-medium mt-0.5">
                   Complete demographic, clinical alert, and credit limit configuration
@@ -438,15 +474,17 @@ export default function CustomerModal({
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Date of Birth</label>
-                    <input
-                      type="date"
-                      value={formData.dateOfBirth}
-                      onChange={handleDobChange}
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600 font-semibold"
-                    />
-                  </div>
+                  {isFieldInLayout('dateOfBirth') && (
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Date of Birth</label>
+                      <input
+                        type="date"
+                        value={formData.dateOfBirth}
+                        onChange={handleDobChange}
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600 font-semibold"
+                      />
+                    </div>
+                  )}
 
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">Age (Years)</label>
@@ -461,19 +499,21 @@ export default function CustomerModal({
                     />
                   </div>
 
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Blood Group</label>
-                    <select
-                      value={formData.bloodGroup}
-                      onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600 font-bold"
-                    >
-                      <option value="">Unknown / None</option>
-                      {BLOOD_GROUPS.map((bg) => (
-                        <option key={bg} value={bg}>{bg}</option>
-                      ))}
-                    </select>
-                  </div>
+                  {isFieldInLayout('bloodGroup') && (
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Blood Group</label>
+                      <select
+                        value={formData.bloodGroup}
+                        onChange={(e) => setFormData({ ...formData, bloodGroup: e.target.value })}
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600 font-bold"
+                      >
+                        <option value="">Unknown / None</option>
+                        {BLOOD_GROUPS.map((bg) => (
+                          <option key={bg} value={bg}>{bg}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -556,40 +596,44 @@ export default function CustomerModal({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Address Line 1</label>
-                    <input
-                      type="text"
-                      placeholder="House / Flat No., Society / Building"
-                      value={formData.addressLine1}
-                      onChange={(e) => setFormData({ ...formData, addressLine1: e.target.value, address: e.target.value })}
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600"
-                    />
+                {isFieldInLayout('address') && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Address Line 1</label>
+                      <input
+                        type="text"
+                        placeholder="House / Flat No., Society / Building"
+                        value={formData.addressLine1}
+                        onChange={(e) => setFormData({ ...formData, addressLine1: e.target.value, address: e.target.value })}
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">Address Line 2</label>
+                      <input
+                        type="text"
+                        placeholder="Road, Area, Landmark"
+                        value={formData.addressLine2}
+                        onChange={(e) => setFormData({ ...formData, addressLine2: e.target.value })}
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">Address Line 2</label>
-                    <input
-                      type="text"
-                      placeholder="Road, Area, Landmark"
-                      value={formData.addressLine2}
-                      onChange={(e) => setFormData({ ...formData, addressLine2: e.target.value })}
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600"
-                    />
-                  </div>
-                </div>
+                )}
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block font-bold text-slate-700 mb-1">City</label>
-                    <input
-                      type="text"
-                      placeholder="Pune"
-                      value={formData.city}
-                      onChange={(e) => setFormData({ ...formData, city: e.target.value, district: e.target.value })}
-                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600 font-semibold"
-                    />
-                  </div>
+                  {isFieldInLayout('city') && (
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">City</label>
+                      <input
+                        type="text"
+                        placeholder="Pune"
+                        value={formData.city}
+                        onChange={(e) => setFormData({ ...formData, city: e.target.value, district: e.target.value })}
+                        className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600 font-semibold"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label className="block font-bold text-slate-700 mb-1">District</label>
                     <input
@@ -873,16 +917,63 @@ export default function CustomerModal({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Internal Store Remarks & Preferences</label>
-                  <textarea
-                    rows={3}
-                    placeholder="e.g. Always prefers generic substitution, delivery to security gate"
-                    value={formData.notes}
-                    onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600"
-                  />
-                </div>
+                {isFieldInLayout('notes') && (
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">Internal Store Remarks & Preferences</label>
+                    <textarea
+                      rows={3}
+                      placeholder="e.g. Always prefers generic substitution, delivery to security gate"
+                      value={formData.notes}
+                      onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                      className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl focus:bg-white focus:border-teal-600"
+                    />
+                  </div>
+                )}
+
+                {/* Dynamic Custom Fields Section */}
+                {customFieldsList.length > 0 && (
+                  <div className="pt-4 border-t border-slate-200">
+                    <h4 className="text-xs font-bold text-teal-800 mb-3 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600" /> Additional Custom Fields
+                    </h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {customFieldsList.map(cf => (
+                        <div key={cf.fieldKey}>
+                          <label className="block text-xs font-bold text-slate-700 mb-1">
+                            {cf.fieldLabel} {cf.isRequired && <span className="text-red-500">*</span>}
+                          </label>
+                          {cf.options && cf.options.length > 0 ? (
+                            <select
+                              value={formData.customFields?.[cf.fieldKey] || ''}
+                              onChange={(e) => setFormData(prev => ({
+                                ...prev,
+                                customFields: { ...(prev.customFields || {}), [cf.fieldKey]: e.target.value }
+                              }))}
+                              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold"
+                            >
+                              <option value="">Select {cf.fieldLabel}</option>
+                              {cf.options.map(opt => (
+                                <option key={opt.value || opt} value={opt.value || opt}>{opt.label || opt.value || opt}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type={cf.fieldType === 'integer' || cf.fieldType === 'decimal' || cf.fieldType === 'currency' ? 'number' : cf.fieldType === 'date' ? 'date' : 'text'}
+                              placeholder={cf.placeholder || cf.fieldLabel}
+                              value={formData.customFields?.[cf.fieldKey] || ''}
+                              onChange={(e) => setFormData(prev => ({
+                                ...prev,
+                                customFields: { ...(prev.customFields || {}), [cf.fieldKey]: e.target.value }
+                              }))}
+                              className="w-full px-3.5 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs"
+                            />
+                          )}
+                          {cf.helpText && <p className="text-[10px] text-slate-400 mt-0.5">{cf.helpText}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </form>

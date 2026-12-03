@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function CustomerImportModal({
@@ -139,9 +140,13 @@ export default function CustomerImportModal({
     }
   };
 
-  const downloadTemplate = (format) => {
+  const downloadTemplate = async (format) => {
     posSound.playClick();
-    window.location.href = `/api/customers/templates/${format}`;
+    try {
+      await api.downloadFile(`/api/customers/templates/${format}`, `patients_template.${format}`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to download template.');
+    }
   };
 
   return (
@@ -165,7 +170,9 @@ export default function CustomerImportModal({
                 <Upload className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Import Customer / Patient Directory</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.IMPORT_PATIENTS, 'Import Patients')}
+                </h3>
                 <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                   Batch import from Excel (.xlsx), CSV (UTF-8), or JSON with preview validation
                 </p>

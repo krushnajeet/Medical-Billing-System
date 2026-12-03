@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { CreditCard, X, DollarSign, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function AccountLedgerModal({ isOpen, onClose }) {
@@ -64,7 +65,9 @@ export default function AccountLedgerModal({ isOpen, onClose }) {
                 <CreditCard className="w-5 h-5 text-amber-400" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base tracking-tight text-white">Party Outstanding & Due Ledger</h3>
+                <h3 className="font-extrabold text-base tracking-tight text-white">
+                  {getWindowTitle(WINDOW_IDS.ACCOUNT_LEDGER, 'Party Outstanding & Due Ledger')}
+                </h3>
                 <p className="text-xs text-slate-300 font-medium mt-0.5">
                   Receivables from Patients & Payables to Stockists
                 </p>

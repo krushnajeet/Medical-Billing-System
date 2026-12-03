@@ -16,9 +16,22 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
-export default function InventoryPage() {
-  const [activeTab, setActiveTab] = useState('stock'); // 'stock' | 'expiring' | 'ledger' | 'adjust'
+export default function InventoryPage({ initialTab = null, navTs = 0 }) {
+  const { canOpenWindow, hasPermission } = useModules();
+  const canAdjustStock = canOpenWindow(WINDOW_IDS.STOCK_ADJUSTMENT) && hasPermission('inventory', 'edit');
+  const canExport = hasPermission('inventory', 'export');
+  const [activeTab, setActiveTab] = useState(initialTab || 'stock'); // 'stock' | 'expiring' | 'ledger' | 'adjust'
+
+  useEffect(() => {
+    if (initialTab && ['stock', 'expiring', 'ledger', 'adjust'].includes(initialTab)) {
+      if (initialTab === 'adjust' && !canAdjustStock) return;
+      if (initialTab === 'expiring' && !canOpenWindow(WINDOW_IDS.EXPIRY_DETAILS)) return;
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, navTs, canAdjustStock, canOpenWindow]);
   const [stockList, setStockList] = useState([]);
   const [expiringList, setExpiringList] = useState([]);
   const [ledgerList, setLedgerList] = useState([]);
@@ -144,7 +157,7 @@ export default function InventoryPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <span>Inventory & Audit Valuation</span>
+            <span>{getWindowTitle(WINDOW_IDS.STOCK_LIST, 'Stock List')} &amp; Audit Valuation</span>
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold uppercase">
               FEFO Managed
             </span>
@@ -175,11 +188,11 @@ export default function InventoryPage() {
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
         {[
-          { id: 'stock', label: 'Live Stock Valuation', icon: Boxes },
-          { id: 'expiring', label: 'Expiry Watch Center', icon: Clock, count: expiringList.length },
-          { id: 'ledger', label: 'Audit Trail Ledger', icon: History },
-          { id: 'adjust', label: 'Stock Adjustment', icon: SlidersHorizontal }
-        ].map((tab) => {
+          { id: 'stock', label: getWindowTitle(WINDOW_IDS.STOCK_LIST, 'Stock List'), icon: Boxes, allowed: canOpenWindow(WINDOW_IDS.STOCK_LIST) },
+          { id: 'expiring', label: getWindowTitle(WINDOW_IDS.EXPIRY_DETAILS, 'Expiry Details'), icon: Clock, count: expiringList.length, allowed: canOpenWindow(WINDOW_IDS.EXPIRY_DETAILS) },
+          { id: 'ledger', label: getWindowTitle(WINDOW_IDS.BATCH_DETAILS, 'Batch Details'), icon: History, allowed: canOpenWindow(WINDOW_IDS.BATCH_DETAILS) },
+          { id: 'adjust', label: getWindowTitle(WINDOW_IDS.STOCK_ADJUSTMENT, 'Stock Adjustment'), icon: SlidersHorizontal, allowed: canAdjustStock }
+        ].filter((t) => t.allowed).map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (

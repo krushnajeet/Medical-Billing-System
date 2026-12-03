@@ -11,7 +11,7 @@ from typing import Optional, List, Dict, Any
 
 from backend.database_adapter import get_db, sale_return_to_dict
 from backend.auth import get_current_user_optional
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.sales_return_management import SalesReturnManagementEngine
 
 router = APIRouter(prefix="/api/sales-returns", tags=["Sales Returns & Customer Refunds"])
@@ -74,14 +74,14 @@ class ProcessRefundRequest(BaseModel):
     refundAmount: float
     refundReference: Optional[str] = ""
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_any_module_access([("patient_returns", "view"), ("return_history", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_dashboard_stats():
     """Dynamic real-time KPI metrics for sales returns including breakdown by return method."""
     db = get_db()
     stats = SalesReturnManagementEngine.get_dashboard_metrics(db)
     return {"success": True, "stats": stats}
 
-@router.get("/search-original-bills")
+@router.get("/search-original-bills", dependencies=[Depends(require_any_module_access([("patient_returns", "view"), ("patient_returns", "add"), ("billing", "view")]))])
 def search_original_bills(
     query: str = "",
     limit: int = 30
@@ -91,7 +91,7 @@ def search_original_bills(
     results = SalesReturnManagementEngine.search_original_sales(db, query=query, limit=limit)
     return {"success": True, "count": len(results), "bills": results}
 
-@router.get("/original-bill/{invoice_no}")
+@router.get("/original-bill/{invoice_no}", dependencies=[Depends(require_any_module_access([("patient_returns", "view"), ("patient_returns", "add"), ("billing", "view")]))])
 def get_original_bill(invoice_no: str):
     """Get original sales bill with detailed returnable state and prior return history."""
     db = get_db()
@@ -101,7 +101,7 @@ def get_original_bill(invoice_no: str):
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-@router.get("/verify-previous-sales")
+@router.get("/verify-previous-sales", dependencies=[Depends(require_any_module_access([("patient_returns", "view"), ("patient_returns", "add")]))])
 def verify_previous_sales(
     customerPhone: str = "",
     customerName: str = "",
@@ -191,7 +191,7 @@ def list_sales_returns(
         "returns": [sale_return_to_dict(r) for r in paginated]
     }
 
-@router.get("/{id}")
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("patient_returns", "view"), ("return_history", "view")]))])
 def get_sales_return_detail(id: str):
     """Get single sales return detail."""
     db = get_db()
@@ -219,7 +219,7 @@ def create_sales_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/full-bill")
+@router.post("/full-bill", dependencies=[Depends(require_module_access("patient_returns", "add"))])
 def create_full_bill_return(
     req: CreateSalesReturnRequest,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
@@ -238,7 +238,7 @@ def create_full_bill_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/partial-bill")
+@router.post("/partial-bill", dependencies=[Depends(require_module_access("patient_returns", "add"))])
 def create_partial_bill_return(
     req: CreateSalesReturnRequest,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
@@ -257,7 +257,7 @@ def create_partial_bill_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/separate-medicine")
+@router.post("/separate-medicine", dependencies=[Depends(require_module_access("patient_returns", "add"))])
 def create_separate_medicine_return(
     req: CreateSalesReturnRequest,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
@@ -276,7 +276,7 @@ def create_separate_medicine_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/approve")
+@router.post("/{id}/approve", dependencies=[Depends(require_module_access("patient_returns", "edit"))])
 def approve_sales_return(
     id: str,
     req: ApprovalRequest,
@@ -291,7 +291,7 @@ def approve_sales_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/reject")
+@router.post("/{id}/reject", dependencies=[Depends(require_module_access("patient_returns", "edit"))])
 def reject_sales_return(
     id: str,
     req: RejectionRequest,
@@ -306,7 +306,7 @@ def reject_sales_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/cancel")
+@router.post("/{id}/cancel", dependencies=[Depends(require_module_access("patient_returns", "delete"))])
 def cancel_sales_return(
     id: str,
     req: CancelReturnRequest,
@@ -321,7 +321,7 @@ def cancel_sales_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/refund")
+@router.post("/{id}/refund", dependencies=[Depends(require_any_module_access([("patient_returns", "edit"), ("payments", "add")]))])
 def update_sales_refund(
     id: str,
     req: ProcessRefundRequest
@@ -346,7 +346,7 @@ def update_sales_refund(
     db.save()
     return {"success": True, "message": "Refund status updated successfully.", "return": sale_return_to_dict(target)}
 
-@router.get("/{id}/voucher-pdf")
+@router.get("/{id}/voucher-pdf", dependencies=[Depends(require_any_module_access([("patient_returns", "print"), ("patient_returns", "export"), ("patient_returns", "view"), ("reports", "view")]))])
 def download_voucher_pdf(id: str):
     """Download official Sales Return Voucher / Credit Note PDF."""
     db = get_db()
@@ -360,7 +360,7 @@ def download_voucher_pdf(id: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.get("/reports")
+@router.get("/reports", dependencies=[Depends(require_any_module_access([("patient_returns", "view"), ("reports", "view")]))])
 def get_reports(
     reportType: str = "daily",
     dateFrom: str = "",
@@ -372,7 +372,7 @@ def get_reports(
         db, report_type=reportType, date_from=dateFrom, date_to=dateTo
     )
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("patient_returns", "export"), ("reports", "export")]))])
 def export_csv():
     """Export all sales returns to CSV."""
     db = get_db()
@@ -386,7 +386,7 @@ def export_csv():
         headers={"Content-Disposition": "attachment; filename=Sales_Returns_Export.csv"}
     )
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("patient_returns", "export"), ("reports", "export")]))])
 def export_xlsx():
     """Export all sales returns to Excel."""
     db = get_db()

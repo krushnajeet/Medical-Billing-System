@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function PurchasePaymentModal({
@@ -96,7 +97,9 @@ export default function PurchasePaymentModal({
               <CreditCard className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold">Disburse Supplier Payment</h2>
+              <h2 className="text-base font-bold">
+                {getWindowTitle(WINDOW_IDS.SUPPLIER_PAYMENT_ENTRY, 'Supplier Payment Entry')}
+              </h2>
               <p className="text-xs text-blue-200">
                 Bill #{purchase.purchaseInvoiceNumber} • {purchase.supplierName}
               </p>

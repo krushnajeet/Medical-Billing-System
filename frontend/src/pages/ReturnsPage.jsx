@@ -30,6 +30,8 @@ import {
   Check
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import FullBillReturnModal from '../components/FullBillReturnModal';
 import PartialBillReturnModal from '../components/PartialBillReturnModal';
 import SeparateMedicineReturnModal from '../components/SeparateMedicineReturnModal';
@@ -39,8 +41,33 @@ import PartialPurchaseBillReturnModal from '../components/PartialPurchaseBillRet
 import SeparateSupplierReturnModal from '../components/SeparateSupplierReturnModal';
 import PurchaseReturnDetailModal from '../components/PurchaseReturnDetailModal';
 
-export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNumber = '' }) {
-  const [activeTab, setActiveTab] = useState('sales'); // 'sales' | 'purchases'
+export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNumber = '', initialTab = null, navTs = 0 }) {
+  const { canAccessModule, canOpenWindow, hasPermission } = useModules();
+  const canViewSalesReturns = canAccessModule('patient_returns');
+  const canAddSalesReturn = hasPermission('patient_returns', 'add') && canOpenWindow(WINDOW_IDS.CREATE_SALES_RETURN);
+  const canViewSupplierReturns = canAccessModule('supplier_returns');
+  const canAddSupplierReturn = hasPermission('supplier_returns', 'add') && canOpenWindow(WINDOW_IDS.CREATE_SUPPLIER_RETURN);
+
+  const [activeTab, setActiveTab] = useState(() => {
+    if (initialTab === 'purchases' || initialTab === 'purchases_create') return 'purchases';
+    if (!canViewSalesReturns && canViewSupplierReturns) return 'purchases';
+    return 'sales';
+  }); // 'sales' | 'purchases'
+
+  useEffect(() => {
+    if (!initialTab) return;
+    if (initialTab === 'sales' && canViewSalesReturns) {
+      setActiveTab('sales');
+    } else if (initialTab === 'sales_create' && canViewSalesReturns) {
+      setActiveTab('sales');
+      if (canAddSalesReturn) setActiveModal('full_bill_return');
+    } else if (initialTab === 'purchases' && canViewSupplierReturns) {
+      setActiveTab('purchases');
+    } else if (initialTab === 'purchases_create' && canViewSupplierReturns) {
+      setActiveTab('purchases');
+      if (canAddSupplierReturn) setActiveModal('full_purchase_return');
+    }
+  }, [initialTab, navTs, canViewSalesReturns, canViewSupplierReturns, canAddSalesReturn, canAddSupplierReturn]);
 
   // Single active modal state enum to guarantee zero modal stacking
   // 'full_bill_return' | 'partial_bill_return' | 'separate_medicine_return' | 'view_sales' |
@@ -247,12 +274,22 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
   };
 
   const openSalesReturnDetail = (r) => {
+    if (!canOpenWindow(WINDOW_IDS.SALES_RETURN_DETAILS)) {
+      posSound.playWarning();
+      alert(`Permission denied for ${getWindowTitle(WINDOW_IDS.SALES_RETURN_DETAILS, 'Sales Return Details')}`);
+      return;
+    }
     posSound.playClick();
     setSelectedReturn(r);
     setActiveModal('view_sales');
   };
 
   const openPurchaseReturnDetail = (r) => {
+    if (!canOpenWindow(WINDOW_IDS.SUPPLIER_RETURN_DETAILS)) {
+      posSound.playWarning();
+      alert(`Permission denied for ${getWindowTitle(WINDOW_IDS.SUPPLIER_RETURN_DETAILS, 'Supplier Return Details')}`);
+      return;
+    }
     posSound.playClick();
     setSelectedReturn(r);
     setActiveModal('view_purchase');
@@ -264,7 +301,11 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-            <span>Returns & Credit/Debit Notes</span>
+            <span>
+              {activeTab === 'purchases'
+                ? getWindowTitle(WINDOW_IDS.RETURN_TO_SUPPLIER, 'Return to Supplier')
+                : getWindowTitle(WINDOW_IDS.SALES_RETURN_FROM_PATIENT, 'Sales Return from Patient')}
+            </span>
             <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-slate-900 text-white uppercase tracking-wider">
               Statutory Ledger
             </span>
@@ -276,37 +317,41 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
 
         {/* Tab Toggle Buttons */}
         <div className="p-1 bg-slate-200/80 rounded-2xl flex items-center gap-1 shadow-inner max-w-md">
-          <button
-            type="button"
-            onClick={() => {
-              posSound.playClick();
-              setActiveTab('sales');
-            }}
-            className={`flex-1 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
-              activeTab === 'sales'
-                ? 'bg-white text-purple-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Sales Returns (Patients)</span>
-          </button>
+          {canViewSalesReturns && (
+            <button
+              type="button"
+              onClick={() => {
+                posSound.playClick();
+                setActiveTab('sales');
+              }}
+              className={`flex-1 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+                activeTab === 'sales'
+                  ? 'bg-white text-purple-800 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{getWindowTitle(WINDOW_IDS.SALES_RETURN_FROM_PATIENT, 'Sales Return from Patient')}</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => {
-              posSound.playClick();
-              setActiveTab('purchases');
-            }}
-            className={`flex-1 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
-              activeTab === 'purchases'
-                ? 'bg-white text-rose-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Purchase Returns (Suppliers)</span>
-          </button>
+          {canViewSupplierReturns && (
+            <button
+              type="button"
+              onClick={() => {
+                posSound.playClick();
+                setActiveTab('purchases');
+              }}
+              className={`flex-1 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+                activeTab === 'purchases'
+                  ? 'bg-white text-rose-800 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Truck className="w-3.5 h-3.5" />
+              <span>{getWindowTitle(WINDOW_IDS.RETURN_TO_SUPPLIER, 'Return to Supplier')}</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -389,6 +434,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
           </div>
 
           {/* Three Dedicated Top Action Return Method Cards */}
+          {canAddSalesReturn && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {/* Option A: Full Original Bill Return */}
             <button
@@ -408,7 +454,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                 </div>
                 <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
                   <RotateCcw className="w-4 h-4 text-purple-200 group-hover:-rotate-45 transition-transform" />
-                  <span>Full Original Bill Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.FULL_BILL_RETURN, 'Full Original Bill Return')}</span>
                 </h3>
                 <p className="text-[11px] text-purple-200/90 leading-tight">
                   Return all remaining medicines from an invoice in 1 click
@@ -437,7 +483,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                 </div>
                 <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
                   <Layers className="w-4 h-4 text-indigo-200 group-hover:scale-110 transition-transform" />
-                  <span>Return Selected Medicines</span>
+                  <span>{getWindowTitle(WINDOW_IDS.PARTIAL_BILL_RETURN, 'Return Selected Medicines (Partial Bill)')}</span>
                 </h3>
                 <p className="text-[11px] text-indigo-200/90 leading-tight">
                   Choose specific items & quantities from original bill
@@ -468,7 +514,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                 </div>
                 <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
                   <Plus className="w-4 h-4 text-amber-200 group-hover:rotate-90 transition-transform" />
-                  <span>Separate Medicine Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.SEPARATE_MEDICINE_RETURN, 'Separate Medicine Return')}</span>
                 </h3>
                 <p className="text-[11px] text-amber-100/90 leading-tight">
                   Return medicines without bill + historical verification & manager audit
@@ -479,6 +525,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
               </div>
             </button>
           </div>
+          )}
 
           {/* Action Toolbar & Filters */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-soft space-y-3">
@@ -555,23 +602,23 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                   <RefreshCw className="w-4 h-4" />
                 </button>
 
-                <a
-                  href="/api/sales-returns/export/csv"
-                  download="Sales_Returns.csv"
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/sales-returns/export/csv', 'Sales_Returns.csv').catch((err) => alert(err.message || 'CSV export failed'))}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>CSV</span>
-                </a>
+                </button>
 
-                <a
-                  href="/api/sales-returns/export/xlsx"
-                  download="Sales_Returns.xlsx"
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/sales-returns/export/xlsx', 'Sales_Returns.xlsx').catch((err) => alert(err.message || 'Excel export failed'))}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Excel</span>
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -725,15 +772,14 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
-                              <a
-                                href={api.getSalesReturnVoucherPdfUrl(r.returnNumber || r.id)}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => api.downloadFile(api.getSalesReturnVoucherPdfUrl(r.returnNumber || r.id), `${r.returnNumber || 'sales-return'}.pdf`, true).catch((err) => alert(err.message || 'Failed to open voucher PDF'))}
                                 className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition"
                                 title="Print / Download Voucher"
                               >
                                 <Printer className="w-4 h-4" />
-                              </a>
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -862,6 +908,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
           </div>
 
           {/* Three Dedicated Top Action Return Method Cards */}
+          {canAddSupplierReturn && (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             {/* Option A: Full Purchase Bill Return */}
             <button
@@ -881,7 +928,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                 </div>
                 <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
                   <RotateCcw className="w-4 h-4 text-rose-200 group-hover:-rotate-45 transition-transform" />
-                  <span>Full Purchase Bill Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.FULL_PURCHASE_RETURN, 'Full Purchase Bill Return')}</span>
                 </h3>
                 <p className="text-[11px] text-rose-200/90 leading-tight">
                   Return all remaining medicines on a GRN/purchase bill in 1 click
@@ -910,7 +957,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                 </div>
                 <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
                   <Layers className="w-4 h-4 text-indigo-200 group-hover:scale-110 transition-transform" />
-                  <span>Return Selected Medicines</span>
+                  <span>{getWindowTitle(WINDOW_IDS.PARTIAL_BILL_RETURN, 'Return Selected Medicines (Partial Bill)')}</span>
                 </h3>
                 <p className="text-[11px] text-indigo-200/90 leading-tight">
                   Choose specific items, batches & quantities from purchase invoice
@@ -941,7 +988,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                 </div>
                 <h3 className="text-sm font-black tracking-tight flex items-center gap-1.5">
                   <Plus className="w-4 h-4 text-amber-200 group-hover:rotate-90 transition-transform" />
-                  <span>Separate Supplier Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.SEPARATE_SUPPLIER_RETURN, 'Separate Supplier Medicine Return')}</span>
                 </h3>
                 <p className="text-[11px] text-amber-100/90 leading-tight">
                   Return items without bill + historical purchase scanner & manager audit
@@ -952,6 +999,7 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
               </div>
             </button>
           </div>
+          )}
 
           {/* Action Toolbar & Filters */}
           <div className="bg-white p-4 rounded-2xl border border-slate-200/90 shadow-soft space-y-3">
@@ -1027,23 +1075,23 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                   <RefreshCw className="w-4 h-4" />
                 </button>
 
-                <a
-                  href="/api/purchase-returns/export/csv"
-                  download="Purchase_Returns.csv"
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/purchase-returns/export/csv', 'Purchase_Returns.csv').catch((err) => alert(err.message || 'CSV export failed'))}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" />
                   <span>CSV</span>
-                </a>
+                </button>
 
-                <a
-                  href="/api/purchase-returns/export/xlsx"
-                  download="Purchase_Returns.xlsx"
+                <button
+                  type="button"
+                  onClick={() => api.downloadFile('/api/purchase-returns/export/xlsx', 'Purchase_Returns.xlsx').catch((err) => alert(err.message || 'Excel export failed'))}
                   className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5"
                 >
                   <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Excel</span>
-                </a>
+                </button>
               </div>
             </div>
 
@@ -1230,15 +1278,14 @@ export default function ReturnsPage({ initialReturnMode = null, initialInvoiceNu
                               >
                                 <Eye className="w-4 h-4" />
                               </button>
-                              <a
-                                href={api.getPurchaseReturnDebitNotePdfUrl(r.returnNumber || r.id)}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
+                                onClick={() => api.downloadFile(api.getPurchaseReturnDebitNotePdfUrl(r.returnNumber || r.id), `${r.returnNumber || 'debit-note'}.pdf`, true).catch((err) => alert(err.message || 'Failed to open debit note PDF'))}
                                 className="p-1.5 text-slate-500 hover:text-indigo-700 hover:bg-indigo-50 rounded-lg transition"
                                 title="Print / Download Debit Note"
                               >
                                 <Printer className="w-4 h-4" />
-                              </a>
+                              </button>
                             </div>
                           </td>
                         </tr>

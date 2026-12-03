@@ -12,6 +12,8 @@ import {
   ShieldAlert
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { getToken } from '../api';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DoctorImportPreviewModal({
@@ -96,9 +98,13 @@ export default function DoctorImportPreviewModal({
     setCommitting(true);
     setErrorMsg('');
     try {
+      const token = getToken();
       const res = await fetch('/api/doctors/import/commit', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           rows: selectedRows,
           updateExisting,
@@ -153,7 +159,7 @@ export default function DoctorImportPreviewModal({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-base leading-tight">
-                  Doctor {previewData.format || 'CSV'} Import Preview
+                  {getWindowTitle(WINDOW_IDS.IMPORT_DOCTORS, 'Import Doctors')} ({previewData.format || 'CSV'} Preview)
                 </h3>
                 <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold border border-white/30 text-white">
                   {previewData.filename || 'Import File'}

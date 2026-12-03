@@ -22,6 +22,7 @@ import {
   ShoppingCart
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function MedicineDetailModal({
@@ -96,7 +97,7 @@ export default function MedicineDetailModal({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-lg sm:text-xl text-white leading-tight">
-                  {medData.name}
+                  {medData.name || getWindowTitle(WINDOW_IDS.MEDICINE_DETAILS, 'Medicine Details')}
                 </h3>
                 <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-bold border border-blue-400/30">
                   {medData.medicineId || medData.id}

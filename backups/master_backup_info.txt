@@ -1,6 +1,6 @@
-lastBackupIso=2026-11-28T03:08:25Z
-lastBackupDate=2026-11-28
+lastBackupIso=2026-12-03T15:46:06Z
+lastBackupDate=2026-12-03
 mode=AUTO_12AM
-sizeBytes=759471
+sizeBytes=15705816
 user=SYSTEM_DAEMON
 userId=system

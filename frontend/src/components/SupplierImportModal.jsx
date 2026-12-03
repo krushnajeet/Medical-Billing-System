@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function SupplierImportModal({
@@ -139,9 +140,13 @@ export default function SupplierImportModal({
     }
   };
 
-  const downloadTemplate = (format) => {
+  const downloadTemplate = async (format) => {
     posSound.playClick();
-    window.location.href = `/api/suppliers/templates/${format}`;
+    try {
+      await api.downloadFile(`/api/suppliers/templates/${format}`, `suppliers_template.${format}`);
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to download template.');
+    }
   };
 
   return (
@@ -165,7 +170,9 @@ export default function SupplierImportModal({
                 <Upload className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Import Suppliers &amp; Vendors Directory</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.IMPORT_SUPPLIERS, 'Import Suppliers')}
+                </h3>
                 <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                   Batch import distributors from Excel (.xlsx), CSV, or JSON with preview validation
                 </p>

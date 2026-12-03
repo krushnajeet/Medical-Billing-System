@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function FullPurchaseBillReturnModal({ onClose, onSuccess, initialPurchaseNumber = '' }) {
   const [searchQuery, setSearchQuery] = useState(initialPurchaseNumber);
@@ -234,7 +235,7 @@ export default function FullPurchaseBillReturnModal({ onClose, onSuccess, initia
                   <span className="text-[10px] text-rose-200">Supplier Debit Note</span>
                 </div>
                 <h2 className="text-lg font-black tracking-tight text-white mt-0.5">
-                  Full Purchase Bill Return
+                  {getWindowTitle(WINDOW_IDS.FULL_PURCHASE_RETURN)}
                 </h2>
               </div>
             </div>

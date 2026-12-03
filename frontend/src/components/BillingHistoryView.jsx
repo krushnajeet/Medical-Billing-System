@@ -23,6 +23,8 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { api } from '../api';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import { posSound } from '../utils/sound';
 import InvoiceDetailModal from './InvoiceDetailModal';
 import LinkUnregisteredBillModal from './LinkUnregisteredBillModal';
@@ -32,6 +34,7 @@ export default function BillingHistoryView({
   onInitiateReturn,
   onOpenPos
 }) {
+  const { hasPermission, canOpenWindow } = useModules();
   const [sales, setSales] = useState([]);
   const [metrics, setMetrics] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -115,19 +118,27 @@ export default function BillingHistoryView({
     setPage(1);
   };
 
-  const handleOpenPdf = (sale, duplicate = false) => {
+  const handleOpenPdf = async (sale, duplicate = false) => {
     posSound.playClick();
     const id = sale.id || sale._id || sale.invoiceNumber;
-    window.open(api.getSalePdfUrl(id, duplicate), '_blank');
+    try {
+      await api.downloadFile(api.getSalePdfUrl(id, duplicate), `invoice_${id}.pdf`, true);
+    } catch (err) {
+      alert('PDF open failed: ' + err.message);
+    }
   };
 
-  const handleOpenThermalPdf = (sale) => {
+  const handleOpenThermalPdf = async (sale) => {
     posSound.playClick();
     const id = sale.id || sale._id || sale.invoiceNumber;
-    window.open(api.getSaleThermalPdfUrl(id, false), '_blank');
+    try {
+      await api.downloadFile(api.getSaleThermalPdfUrl(id, false), `thermal_${id}.pdf`, true);
+    } catch (err) {
+      alert('Thermal PDF open failed: ' + err.message);
+    }
   };
 
-  const handleExportCsv = () => {
+  const handleExportCsv = async () => {
     posSound.playClick();
     const params = {
       search,
@@ -138,10 +149,14 @@ export default function BillingHistoryView({
       from_date: fromDate,
       to_date: toDate
     };
-    window.open(api.getBillingCsvExportUrl(params), '_blank');
+    try {
+      await api.downloadFile(api.getBillingCsvExportUrl(params), 'billing_history.csv');
+    } catch (err) {
+      alert('CSV export failed: ' + err.message);
+    }
   };
 
-  const handleExportXlsx = () => {
+  const handleExportXlsx = async () => {
     posSound.playClick();
     const params = {
       search,
@@ -152,7 +167,11 @@ export default function BillingHistoryView({
       from_date: fromDate,
       to_date: toDate
     };
-    window.open(api.getBillingXlsxExportUrl(params), '_blank');
+    try {
+      await api.downloadFile(api.getBillingXlsxExportUrl(params), 'billing_history.xlsx');
+    } catch (err) {
+      alert('Excel export failed: ' + err.message);
+    }
   };
 
   return (
@@ -240,32 +259,38 @@ export default function BillingHistoryView({
 
             {/* Quick Actions: Export CSV & Excel */}
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-                title="Export filtered records to sanitized CSV"
-              >
-                <FileText className="w-3.5 h-3.5 text-teal-700" />
-                <span>Export CSV</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportXlsx}
-                className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
-                title="Export styled Excel workbook"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Export Excel</span>
-              </button>
-              <button
-                type="button"
-                onClick={onOpenPos}
-                className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-xs"
-              >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>+ New Bill (F11)</span>
-              </button>
+              {hasPermission('billing', 'export') && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+                    title="Export filtered records to sanitized CSV"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-teal-700" />
+                    <span>Export CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExportXlsx}
+                    className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+                    title="Export styled Excel workbook"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Export Excel</span>
+                  </button>
+                </>
+              )}
+              {hasPermission('billing', 'add') && (
+                <button
+                  type="button"
+                  onClick={onOpenPos}
+                  className="px-4 py-2 bg-teal-700 hover:bg-teal-800 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-xs"
+                >
+                  <Receipt className="w-3.5 h-3.5" />
+                  <span>+ New Bill (F11)</span>
+                </button>
+              )}
             </div>
           </div>
 

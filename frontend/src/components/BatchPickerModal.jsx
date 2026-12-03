@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Layers, X, Calendar, Check, AlertTriangle, Package } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function BatchPickerModal({ isOpen, onClose, medicine, batches, currentBatchNumber, onSelectBatch }) {
@@ -65,7 +66,7 @@ export default function BatchPickerModal({ isOpen, onClose, medicine, batches, c
             </div>
             <div>
               <h3 className="font-extrabold text-base text-white tracking-tight flex items-center gap-2.5">
-                <span>Select Batch / Expiry / MRP</span>
+                <span>{getWindowTitle(WINDOW_IDS.BATCH_PICKER, 'Select Batch / Expiry / MRP')}</span>
                 <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   FEFO Priority
                 </span>

@@ -3,6 +3,8 @@ import { api } from '../api';
 import { useBilling } from '../context/BillingContext';
 import { useContextShortcuts } from '../context/ShortcutContext';
 import { posSound } from '../utils/sound';
+import { useModules } from '../context/ModuleContext';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import { generateQRCodeSVG } from '../utils/qr';
 
 // Modals
@@ -77,7 +79,12 @@ function convertNumberToIndianWords(num) {
   return words + ' Only';
 }
 
-export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleForPrint, onOpenAI }) {
+export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleForPrint, onOpenAI, initialView = null, navTs = 0 }) {
+  const { canOpenWindow, hasPermission } = useModules();
+  const canCreateBill = canOpenWindow(WINDOW_IDS.CREATE_BILL) && hasPermission('billing', 'add');
+  const canViewHistory = canOpenWindow(WINDOW_IDS.BILL_LIST);
+  const canViewReports = canOpenWindow(WINDOW_IDS.BILLING_REPORTS);
+  const canPrintBill = hasPermission('billing', 'print');
   const {
     cartItems,
     customer,
@@ -169,7 +176,14 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
   const [autoPrint, setAutoPrint] = useState(true);
 
   // Top View Navigation
-  const [billingView, setBillingView] = useState('pos'); // 'pos' | 'history' | 'reports'
+  const [billingView, setBillingView] = useState(initialView || 'pos'); // 'pos' | 'history' | 'reports'
+
+  useEffect(() => {
+    if (!initialView) return;
+    if (initialView === 'pos' && canCreateBill) setBillingView('pos');
+    else if (initialView === 'history' && canViewHistory) setBillingView('history');
+    else if (initialView === 'reports' && canViewReports) setBillingView('reports');
+  }, [initialView, navTs, canCreateBill, canViewHistory, canViewReports]);
 
   // Three Billing Methods State
   const [billingMethod, setBillingMethod] = useState('method_b'); // 'method_a' (Existing) | 'method_b' (Walk-in) | 'method_c' (New Patient)
@@ -892,42 +906,48 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
       {/* Top Station View Switcher Header */}
       <div className="bg-white border-b border-slate-200/90 px-4 py-2 shrink-0 flex items-center justify-between shadow-2xs">
         <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-          <button
-            type="button"
-            onClick={() => setBillingView('pos')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              billingView === 'pos'
-                ? 'bg-white text-teal-800 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5 text-teal-600" />
-            <span>POS Counter (Billing)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setBillingView('history')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              billingView === 'history'
-                ? 'bg-white text-teal-800 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <History className="w-3.5 h-3.5 text-teal-600" />
-            <span>Invoices & History</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setBillingView('reports')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
-              billingView === 'reports'
-                ? 'bg-white text-teal-800 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <TrendingUp className="w-3.5 h-3.5 text-teal-600" />
-            <span>Billing Reports & Analytics</span>
-          </button>
+          {canCreateBill && (
+            <button
+              type="button"
+              onClick={() => setBillingView('pos')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                billingView === 'pos'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5 text-teal-600" />
+              <span>{getWindowTitle(WINDOW_IDS.CREATE_BILL, 'Create Bill')}</span>
+            </button>
+          )}
+          {canViewHistory && (
+            <button
+              type="button"
+              onClick={() => setBillingView('history')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                billingView === 'history'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <History className="w-3.5 h-3.5 text-teal-600" />
+              <span>{getWindowTitle(WINDOW_IDS.BILL_LIST, 'Bill List')}</span>
+            </button>
+          )}
+          {canViewReports && (
+            <button
+              type="button"
+              onClick={() => setBillingView('reports')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 ${
+                billingView === 'reports'
+                  ? 'bg-white text-teal-800 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <TrendingUp className="w-3.5 h-3.5 text-teal-600" />
+              <span>{getWindowTitle(WINDOW_IDS.BILLING_REPORTS, 'Billing Reports & Invoicing Analytics')}</span>
+            </button>
+          )}
         </div>
 
         {/* Status / Shortcut Hints */}
@@ -2043,7 +2063,7 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
                     <CreditCard className="w-5 h-5" />
                   </div>
                   <div>
-                    <h3 className="font-extrabold text-base text-white tracking-tight">Checkout & Settlement</h3>
+                    <h3 className="font-extrabold text-base text-white tracking-tight">{getWindowTitle(WINDOW_IDS.CHECKOUT_SETTLEMENT)}</h3>
                     <p className="text-xs text-slate-400 font-mono mt-0.5">Total Payable: ₹{grandTotal.toFixed(2)}</p>
                   </div>
                 </div>

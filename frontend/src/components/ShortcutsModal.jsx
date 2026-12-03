@@ -18,6 +18,7 @@ import { useShortcuts } from '../context/ShortcutContext';
 import { CATEGORIES_ORDER } from '../utils/shortcutRegistry';
 import { formatKeyForDisplay, normalizeKeyEvent } from '../utils/shortcutManager';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function ShortcutsModal({ isOpen, onClose }) {
@@ -135,7 +136,7 @@ export default function ShortcutsModal({ isOpen, onClose }) {
               </div>
               <div>
                 <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
-                  Keyboard Shortcuts Center
+                  {getWindowTitle(WINDOW_IDS.SHORTCUT_SETTINGS, 'Shortcut Settings')}
                   <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-semibold tracking-wider">
                     Full Coverage Active
                   </span>

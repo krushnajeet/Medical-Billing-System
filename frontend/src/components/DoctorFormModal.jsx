@@ -27,6 +27,7 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 const INDIAN_STATES = [
@@ -613,7 +614,9 @@ export default function DoctorFormModal({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-black text-lg tracking-tight leading-tight">
-                  {doctorId ? 'Edit Doctor Record' : 'Register New Doctor'}
+                  {doctorId
+                    ? getWindowTitle(WINDOW_IDS.EDIT_DOCTOR, 'Edit Doctor')
+                    : getWindowTitle(WINDOW_IDS.ADD_DOCTOR, 'Add Doctor')}
                 </h3>
                 <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-white/20 font-bold border border-white/30 text-white tracking-wider">
                   {form.doctorId || 'DOC-0001'}

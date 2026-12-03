@@ -36,14 +36,17 @@ from backend.routes.supplier_routes import router as supplier_router
 from backend.routes.doctor_routes import router as doctor_router
 from backend.routes.report_routes import router as report_router
 from backend.routes.setting_routes import router as setting_router
-from backend.routes.user_routes import router as user_router
+from backend.routes.user_routes import router as user_router, staff_router
 from backend.routes.ai_routes import router as ai_router
 from backend.routes.backup_routes import router as backup_router
 from backend.routes.sync_routes import router as sync_router
 from backend.routes.sales_return_routes import router as sales_return_router
 from backend.routes.purchase_return_routes import router as purchase_return_router
 from backend.routes.module_routes import router as module_router
+from backend.routes.form_routes import router as form_router
 from backend.database_adapter import get_db
+from backend.scheduler import start_in_process_scheduler
+from python_app.core.form_builder_engine import FormBuilderEngine
 
 app = FastAPI(
     title="Aarogyam Medical Billing & POS API",
@@ -88,12 +91,26 @@ app.include_router(doctor_router)
 app.include_router(report_router)
 app.include_router(setting_router)
 app.include_router(user_router)
+app.include_router(staff_router)
 app.include_router(ai_router)
 app.include_router(backup_router)
 app.include_router(sync_router)
 app.include_router(sales_return_router)
 app.include_router(purchase_return_router)
 app.include_router(module_router)
+app.include_router(form_router)
+
+@app.on_event("startup")
+def on_startup():
+    try:
+        db = get_db()
+        FormBuilderEngine.ensure_seeded(db)
+    except Exception as e:
+        logger.error(f"Failed to seed form builder: {e}")
+    try:
+        start_in_process_scheduler()
+    except Exception as e:
+        logger.error(f"Failed to start backup scheduler daemon: {e}")
 
 @app.get("/api/health", tags=["Health"])
 def health_check():

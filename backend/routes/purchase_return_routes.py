@@ -9,7 +9,7 @@ from typing import Optional, List, Dict, Any
 
 from backend.database_adapter import get_db, purchase_return_to_dict
 from backend.auth import get_current_user_optional
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.purchase_return_management import PurchaseReturnManagementEngine
 
 router = APIRouter(prefix="/api/purchase-returns", tags=["Purchase Returns & Supplier Debit Notes"])
@@ -70,14 +70,14 @@ class SettlePurchaseReturnRequest(BaseModel):
     settlementStatus: str = "SETTLED"
     settlementReference: Optional[str] = ""
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("return_history", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_dashboard_stats():
     """Dynamic real-time KPI metrics for purchase returns."""
     db = get_db()
     stats = PurchaseReturnManagementEngine.get_dashboard_metrics(db)
     return {"success": True, "stats": stats}
 
-@router.get("/search-original-purchases")
+@router.get("/search-original-purchases", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("supplier_returns", "add"), ("purchases", "view")]))])
 def search_original_purchases(
     query: str = "",
     limit: int = 30
@@ -87,7 +87,7 @@ def search_original_purchases(
     results = PurchaseReturnManagementEngine.search_original_purchases(db, query=query, limit=limit)
     return {"success": True, "count": len(results), "purchases": results}
 
-@router.get("/original-purchase/{id}")
+@router.get("/original-purchase/{id}", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("supplier_returns", "add"), ("purchases", "view")]))])
 def get_original_purchase(id: str):
     """Get single purchase bill with returnable state and return history."""
     db = get_db()
@@ -97,7 +97,7 @@ def get_original_purchase(id: str):
     except Exception as e:
         raise HTTPException(status_code=404, detail=str(e))
 
-@router.get("/verify-previous-purchases")
+@router.get("/verify-previous-purchases", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("supplier_returns", "add")]))])
 def verify_previous_purchases(
     supplierId: str = "",
     supplierName: str = "",
@@ -121,7 +121,7 @@ def verify_previous_purchases(
     )
     return {"success": True, "count": len(results), "candidates": results}
 
-@router.get("/reports")
+@router.get("/reports", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("reports", "view")]))])
 def get_purchase_return_reports(
     reportType: str = "summary",
     startDate: str = "",
@@ -204,7 +204,7 @@ def list_purchase_returns(
         "returns": [purchase_return_to_dict(r) for r in paginated]
     }
 
-@router.get("/{id}")
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("supplier_returns", "view"), ("return_history", "view")]))])
 def get_purchase_return_detail(id: str):
     """Get single purchase return detail."""
     db = get_db()
@@ -214,7 +214,7 @@ def get_purchase_return_detail(id: str):
             return {"success": True, "return": purchase_return_to_dict(r)}
     raise HTTPException(status_code=404, detail=f"Purchase return #{id} not found.")
 
-@router.post("/full-bill")
+@router.post("/full-bill", dependencies=[Depends(require_module_access("supplier_returns", "add"))])
 def create_full_purchase_return(
     req: CreatePurchaseReturnRequest,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
@@ -232,7 +232,7 @@ def create_full_purchase_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/partial-bill")
+@router.post("/partial-bill", dependencies=[Depends(require_module_access("supplier_returns", "add"))])
 def create_partial_purchase_return(
     req: CreatePurchaseReturnRequest,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
@@ -250,7 +250,7 @@ def create_partial_purchase_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/separate-medicine")
+@router.post("/separate-medicine", dependencies=[Depends(require_module_access("supplier_returns", "add"))])
 def create_separate_supplier_return(
     req: CreatePurchaseReturnRequest,
     current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)
@@ -268,7 +268,7 @@ def create_separate_supplier_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/approve")
+@router.post("/{id}/approve", dependencies=[Depends(require_module_access("supplier_returns", "edit"))])
 def approve_supplier_return(
     id: str,
     req: ApprovalRequest,
@@ -283,7 +283,7 @@ def approve_supplier_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/reject")
+@router.post("/{id}/reject", dependencies=[Depends(require_module_access("supplier_returns", "edit"))])
 def reject_supplier_return(
     id: str,
     req: RejectionRequest,
@@ -316,7 +316,7 @@ def create_purchase_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/cancel")
+@router.post("/{id}/cancel", dependencies=[Depends(require_module_access("supplier_returns", "delete"))])
 def cancel_purchase_return(
     id: str,
     req: CancelPurchaseReturnRequest,
@@ -331,7 +331,7 @@ def cancel_purchase_return(
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.post("/{id}/settle")
+@router.post("/{id}/settle", dependencies=[Depends(require_any_module_access([("supplier_returns", "edit"), ("payments", "add")]))])
 def settle_purchase_return(
     id: str,
     req: SettlePurchaseReturnRequest
@@ -358,7 +358,7 @@ def settle_purchase_return(
     db.save()
     return {"success": True, "message": "Settlement updated successfully.", "return": purchase_return_to_dict(target)}
 
-@router.get("/{id}/debit-note-pdf")
+@router.get("/{id}/debit-note-pdf", dependencies=[Depends(require_any_module_access([("supplier_returns", "print"), ("supplier_returns", "export"), ("supplier_returns", "view"), ("reports", "view")]))])
 def download_debit_note_pdf(id: str):
     """Download official Debit Note PDF for supplier."""
     db = get_db()
@@ -372,7 +372,7 @@ def download_debit_note_pdf(id: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("supplier_returns", "export"), ("reports", "export")]))])
 def export_csv():
     """Export all purchase returns to CSV."""
     db = get_db()
@@ -386,7 +386,7 @@ def export_csv():
         headers={"Content-Disposition": "attachment; filename=Purchase_Returns_Export.csv"}
     )
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("supplier_returns", "export"), ("reports", "export")]))])
 def export_xlsx():
     """Export all purchase returns to Excel."""
     db = get_db()

@@ -37,14 +37,31 @@ A high-performance, full-stack pharmacy point-of-sale (POS) and inventory manage
    - Direct browser print integration (`window.print()`) with print CSS formatting.
    - Shop header, drug license numbers, GSTIN, itemized summary, and customizable footer greeting.
 
-7. **Medical AI Copilot**:
-   - Natural language queries for clinical salt lookup, expiry analysis, and conversational POS billing (e.g. *"Sell 2 Paracetamol 650 to Rahul"*).
+7. **Sales Returns & Purchase Returns**:
+   - Customer sales return handling with refund calculations and automatic stock restoration.
+   - Supplier purchase return management with debit note generation and supplier balance adjustment.
 
-8. **Security & Data Safety**:
-   - JWT token authentication.
-   - Role-Based Access Control (**Admin**, **Pharmacist**, **Cashier**, **Inventory Manager**).
-   - One-click server backup, JSON export, and restore capabilities.
-   - Offline sync engine compatible with mobile applications.
+8. **Staff Management & Role-Based Access Control (RBAC)**:
+   - Complete staff management lifecycle: add, edit, suspend, activate, and role assignment.
+   - Granular permission matrix across all 24 application modules.
+
+9. **Dynamic Form Editor & Module Access Control**:
+   - Admin-controlled dynamic form builder: add custom fields, re-label fields, rearrange order, toggle visibility, and create custom sections without touching code.
+   - Module ON/OFF toggle system with instant enforcement across frontend and API layers.
+
+10. **Doctor Management & Import/Export Engine**:
+    - Comprehensive directory with specialized qualifications, clinic timings, and consultation fees.
+    - Robust CSV/JSON import with duplicate protection, formula-injection sanitation, and audit history.
+    - PDF directory and dossier export generation.
+
+11. **Medical AI Copilot**:
+    - Natural language queries for clinical salt lookup, expiry analysis, and conversational POS billing (e.g. *"Sell 2 Paracetamol 650 to Rahul"*).
+
+12. **Security & Data Safety**:
+    - JWT token authentication with SHA-256 password hashing.
+    - In-process background scheduler for automatic daily backups at 12:00 AM (midnight).
+    - Local JSON backup, export, and safe non-destructive restoration.
+    - Comprehensive pre-audit snapshot protection.
 
 ---
 
@@ -158,3 +175,19 @@ Medical Billing System/
 │   └── medical_shop_store.json
 └── backups/                    # Automated & Manual Backups
 ```
+
+---
+
+## 🧪 Automated Testing
+
+The project includes 190 automated unit and integration tests covering all routes, business logic, form engines, access controls, and import/export pipelines:
+
+```bash
+# Run core and integration test suites (157 tests)
+python -m unittest discover tests
+
+# Run FastAPI backend router test suites (33 tests)
+python -m unittest discover backend/tests
+```
+
+All 190 tests execute with 100% pass rate (`OK`).

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../api';
 import { X, DollarSign, CreditCard, QrCode, FileText, CheckCircle2, TrendingUp, RefreshCw } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function DaySummaryDrawer({ isOpen, onClose }) {
@@ -93,7 +94,7 @@ export default function DaySummaryDrawer({ isOpen, onClose }) {
             <div>
               <div className="flex items-center gap-2.5">
                 <h3 className="font-extrabold text-base text-white tracking-tight">
-                  Daily Cash & Sales Summary
+                  {getWindowTitle(WINDOW_IDS.DAY_SUMMARY, 'Day-End Cash Summary')}
                 </h3>
                 <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold uppercase tracking-wider">
                   Live Register

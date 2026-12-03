@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function SalesReturnDetailModal({ returnData, onClose, onRefresh }) {
   const [cancelling, setCancelling] = useState(false);
@@ -41,11 +42,16 @@ export default function SalesReturnDetailModal({ returnData, onClose, onRefresh 
   const isRejected = returnData.approvalStatus === 'REJECTED';
   const isUnverified = !returnData.isOriginalInvoiceVerified || returnData.originalInvoiceNumber?.includes('UNVERIFIED');
 
-  const handleDownloadPdf = () => {
+  const handleDownloadPdf = async () => {
     setDownloadingPdf(true);
-    const url = api.getSalesReturnVoucherPdfUrl(returnData.returnNumber || returnData.id);
-    window.open(url, '_blank');
-    setDownloadingPdf(false);
+    try {
+      const url = api.getSalesReturnVoucherPdfUrl(returnData.returnNumber || returnData.id);
+      await api.downloadFile(url, `${returnData.returnNumber || 'sales-return'}.pdf`, true);
+    } catch (err) {
+      alert(err.message || 'Failed to open Sales Return Voucher PDF');
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleApproveReturn = async () => {
@@ -140,7 +146,7 @@ export default function SalesReturnDetailModal({ returnData, onClose, onRefresh 
                   </span>
                 </div>
                 <p className="text-xs text-purple-200/80">
-                  Sales Return Voucher & Statutory Credit Note
+                  {getWindowTitle(WINDOW_IDS.SALES_RETURN_DETAILS)} — Voucher &amp; Statutory Credit Note
                 </p>
               </div>
             </div>

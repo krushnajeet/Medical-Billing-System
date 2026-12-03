@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function FullBillReturnModal({ onClose, onSuccess, initialInvoiceNumber = '' }) {
   const [searchQuery, setSearchQuery] = useState(initialInvoiceNumber);
@@ -186,7 +187,7 @@ export default function FullBillReturnModal({ onClose, onSuccess, initialInvoice
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
-                  <span>Option A: Full Original Bill Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.FULL_BILL_RETURN)}</span>
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-blue-400/20 text-blue-200 uppercase tracking-wider border border-blue-300/30">
                     Complete Return
                   </span>

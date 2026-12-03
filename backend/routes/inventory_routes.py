@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, batch_to_dict, medicine_to_dict
 from backend.auth import get_current_user_optional
+from backend.module_security import require_any_module_access
 from python_app.core.services import InventoryService
 
 router = APIRouter(prefix="/api/inventory", tags=["Inventory"])
@@ -16,7 +17,7 @@ class StockAdjustRequest(BaseModel):
     quantityDelta: int   # positive integer
     reason: str
 
-@router.get("/metrics")
+@router.get("/metrics", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_inventory_metrics():
     metrics = InventoryService.get_stock_metrics()
     return {
@@ -24,7 +25,7 @@ def get_inventory_metrics():
         "metrics": metrics
     }
 
-@router.get("/stock")
+@router.get("/stock", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("reports", "view")]))])
 def get_all_stock():
     db = get_db()
     batches = [b for b in db.get_batches() if b.quantity > 0]
@@ -34,7 +35,7 @@ def get_all_stock():
         "batches": [batch_to_dict(b) for b in batches]
     }
 
-@router.get("/low-stock")
+@router.get("/low-stock", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_low_stock(threshold: Optional[int] = None):
     db = get_db()
     thresh_val = threshold.default if hasattr(threshold, "default") else threshold
@@ -50,7 +51,7 @@ def get_low_stock(threshold: Optional[int] = None):
         "medicines": low_stock
     }
 
-@router.get("/expiring")
+@router.get("/expiring", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_expiring_stock(days: int = 60):
     db = get_db()
     days_val = int(days.default if hasattr(days, "default") else days) if days else 60
@@ -67,7 +68,7 @@ def get_expiring_stock(days: int = 60):
         "batches": expiring
     }
 
-@router.get("/ledger")
+@router.get("/ledger", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("reports", "view")]))])
 def get_inventory_ledger(limit: int = 100):
     db = get_db()
     lim_val = int(limit.default if hasattr(limit, "default") else limit) if limit else 100
@@ -80,7 +81,7 @@ def get_inventory_ledger(limit: int = 100):
         "transactions": sorted_txs
     }
 
-@router.post("/adjust")
+@router.post("/adjust", dependencies=[Depends(require_any_module_access([("inventory", "edit"), ("medicines", "edit")]))])
 def adjust_stock(req: StockAdjustRequest, current_user: Optional[Dict[str, Any]] = Depends(get_current_user_optional)):
     if req.quantityDelta <= 0:
         raise HTTPException(status_code=400, detail="Quantity delta must be greater than 0")

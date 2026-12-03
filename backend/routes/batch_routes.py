@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel
 from typing import Optional, List
 from backend.database_adapter import get_db, batch_to_dict
+from backend.module_security import require_any_module_access
 from python_app.core.models import MedicineBatch
 
 router = APIRouter(prefix="/api/batches", tags=["Batches"])
@@ -22,7 +23,7 @@ class BatchCreateOrUpdateRequest(BaseModel):
     purchaseInvoiceNumber: Optional[str] = ""
     status: Optional[str] = "ACTIVE"
 
-@router.get("")
+@router.get("", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("billing", "view"), ("purchases", "view")]))])
 def list_batches(medicineId: Optional[str] = None):
     db = get_db()
     med_id = medicineId.default if hasattr(medicineId, "default") else medicineId
@@ -36,7 +37,7 @@ def list_batches(medicineId: Optional[str] = None):
         "batches": [batch_to_dict(b) for b in batches]
     }
 
-@router.get("/fefo/{medicine_id}")
+@router.get("/fefo/{medicine_id}", dependencies=[Depends(require_any_module_access([("inventory", "view"), ("medicines", "view"), ("billing", "view")]))])
 def get_fefo_batches(medicine_id: str):
     db = get_db()
     batches = db.get_batches_fefo(medicine_id)
@@ -47,7 +48,7 @@ def get_fefo_batches(medicine_id: str):
         "batches": [batch_to_dict(b) for b in batches]
     }
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_any_module_access([("inventory", "add"), ("medicines", "add"), ("purchases", "add")]))])
 def create_batch(data: BatchCreateOrUpdateRequest):
     db = get_db()
     batch = MedicineBatch(
@@ -72,7 +73,7 @@ def create_batch(data: BatchCreateOrUpdateRequest):
         "batch": batch_to_dict(saved)
     }
 
-@router.put("/{id}")
+@router.put("/{id}", dependencies=[Depends(require_any_module_access([("inventory", "edit"), ("medicines", "edit")]))])
 def update_batch(id: str, data: BatchCreateOrUpdateRequest):
     db = get_db()
     batches = db.get_batches()
@@ -104,7 +105,7 @@ def update_batch(id: str, data: BatchCreateOrUpdateRequest):
         "batch": batch_to_dict(saved)
     }
 
-@router.delete("/{id}")
+@router.delete("/{id}", dependencies=[Depends(require_any_module_access([("inventory", "delete"), ("medicines", "delete")]))])
 def delete_batch(id: str):
     db = get_db()
     deleted = db.delete_batch(id)

@@ -4,6 +4,8 @@ Comprehensive route tester for all Aarogyam FastAPI endpoints
 Ensures no AttributeError, TypeError, or 500 error on any endpoint
 """
 import unittest
+import uuid
+import random
 from backend.routes.auth_routes import login, LoginRequest, get_me
 from backend.routes.medicine_routes import list_medicines, get_categories, get_medicine_by_id
 from backend.routes.batch_routes import list_batches, get_fefo_batches
@@ -11,10 +13,10 @@ from backend.routes.billing_routes import list_sales, create_sale, CreateSaleReq
 from backend.routes.inventory_routes import (
     get_inventory_metrics, get_all_stock, get_low_stock, get_expiring_stock, get_inventory_ledger
 )
-from backend.routes.purchase_routes import list_purchases, create_purchase, CreatePurchaseRequest, PurchaseItemInput
+from backend.routes.purchase_routes import list_purchases, create_purchase, CreatePurchaseRequest, PurchaseItemRequest
 from backend.routes.customer_routes import list_customers, create_customer, CustomerCreateOrUpdateRequest
 from backend.routes.supplier_routes import list_suppliers, create_supplier, SupplierCreateOrUpdateRequest
-from backend.routes.doctor_routes import list_doctors, create_doctor, DoctorCreateRequest
+from backend.routes.doctor_routes import list_doctors, create_doctor, DoctorFullRequest
 from backend.routes.report_routes import get_dashboard_summary, get_gst_tax_report, get_top_selling_medicines
 from backend.routes.setting_routes import get_settings, update_settings, SettingsUpdateRequest
 from backend.routes.user_routes import list_users
@@ -27,7 +29,7 @@ class TestAllRoutes(unittest.TestCase):
         res = login(LoginRequest(username="admin", password="admin123"))
         self.assertTrue(res["success"])
         token = res["token"]
-        me = get_me(user=res["user"])
+        me = get_me(current_user=res["user"])
         self.assertTrue(me["success"])
 
     def test_medicines(self):
@@ -50,10 +52,11 @@ class TestAllRoutes(unittest.TestCase):
     def test_customers(self):
         res = list_customers(search="")
         self.assertTrue(res["success"])
+        c_rand = random.randint(10000000, 99999999)
         new_cust = create_customer(CustomerCreateOrUpdateRequest(
-            name="Test Patient Rao",
-            mobile="9823000000",
-            email="patient@example.com",
+            name=f"Test Patient Rao {c_rand}",
+            mobile=f"98{c_rand}",
+            email=f"patient_{c_rand}@example.com",
             address="Kothrud, Pune",
             city="Pune",
             gstin="",
@@ -64,25 +67,28 @@ class TestAllRoutes(unittest.TestCase):
     def test_doctors(self):
         res = list_doctors(search="")
         self.assertTrue(res["success"])
-        new_doc = create_doctor(DoctorCreateRequest(
-            name="Dr. Sameer Joshi",
+        uid = uuid.uuid4().hex[:6]
+        d_rand = random.randint(10000000, 99999999)
+        new_doc = create_doctor(DoctorFullRequest(
+            name=f"Dr. Sameer Joshi {uid}",
             specialization="Cardiology",
             clinicHospitalName="Joshi Heart Clinic",
-            mobile="9822112233",
-            registrationNumber="MCI-2026-99"
+            mobile=f"98{d_rand}",
+            registrationNumber=f"MCI-{uid}"
         ))
         self.assertTrue(new_doc["success"])
 
     def test_suppliers(self):
         res = list_suppliers(search="")
         self.assertTrue(res["success"])
+        sup_uid = uuid.uuid4().hex[:6]
         new_sup = create_supplier(SupplierCreateOrUpdateRequest(
-            companyName="Sai Pharma Wholesale",
+            companyName=f"Sai Pharma Wholesale {sup_uid}",
             contactPerson="Vikas Patil",
-            phone="9822001122",
-            email="sai@pharma.com",
+            phone=f"98{sup_uid[:8]}",
+            email=f"sai_{sup_uid}@pharma.com",
             address="Sadashiv Peth, Pune",
-            gstin="27AABCU9603R1ZM",
+            gstin=f"27AABC{sup_uid[:5].upper()}1ZM",
             dlNumber="20B/21B-45678"
         ))
         self.assertTrue(new_sup["success"])
@@ -98,7 +104,7 @@ class TestAllRoutes(unittest.TestCase):
             supplierId=sup_id,
             supplierName="Sai Pharma Wholesale",
             items=[
-                PurchaseItemInput(
+                PurchaseItemRequest(
                     medicineId=med["medicineId"],
                     medicineName=med["name"],
                     batchNumber="BAT-PUR-TEST-1",
@@ -170,7 +176,7 @@ class TestAllRoutes(unittest.TestCase):
         self.assertTrue(up["success"])
 
     def test_users(self):
-        u = list_users(current_user={"username": "admin", "role": "ADMIN"})
+        u = list_users(current_user={"username": "admin", "role": "ADMIN", "permissions": ["*"]})
         self.assertTrue(u["success"])
 
     def test_ai(self):

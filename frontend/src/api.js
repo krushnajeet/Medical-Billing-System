@@ -70,7 +70,52 @@ async function request(endpoint, options = {}) {
   return data;
 }
 
+async function downloadFile(endpoint, fallbackFilename = 'export', openInNewTab = false) {
+  const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
+  const headers = {};
+  const token = getToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  const response = await fetch(url, { headers });
+  if (!response.ok) {
+    let errMessage = response.statusText || 'Download failed';
+    try {
+      const errData = await response.json();
+      errMessage = errData.detail || errData.error || errData.message || errMessage;
+    } catch {}
+    throw new Error(errMessage);
+  }
+
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
+
+  if (openInNewTab) {
+    window.open(blobUrl, '_blank');
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+    return;
+  }
+
+  let filename = fallbackFilename;
+  const cd = response.headers.get('content-disposition');
+  if (cd) {
+    const match = cd.match(/filename="?([^"]+)"?/i);
+    if (match && match[1]) filename = match[1];
+  }
+
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+}
+
 export const api = {
+  request,
+  downloadFile,
   // Auth
   login: (username, password) => request('/api/auth/login', {
     method: 'POST',
@@ -361,11 +406,34 @@ export const api = {
   updateThemeSettings: (data) => request('/api/settings/theme', { method: 'PUT', body: JSON.stringify(data) }),
   resetThemeSettings: () => request('/api/settings/theme/reset', { method: 'POST' }),
 
-  // Users
-  getUsers: () => request('/api/users'),
+  // Users & Staff Management
+  getUsers: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/users${qs ? `?${qs}` : ''}`);
+  },
+  getUser: (id) => request(`/api/users/${encodeURIComponent(id)}`),
   createUser: (data) => request('/api/users', { method: 'POST', body: JSON.stringify(data) }),
-  updateUser: (id, data) => request(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-  deleteUser: (id) => request(`/api/users/${id}`, { method: 'DELETE' }),
+  updateUser: (id, data) => request(`/api/users/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateUserStatus: (id, data) => request(`/api/users/${encodeURIComponent(id)}/status`, { method: 'PUT', body: JSON.stringify(data) }),
+  resetUserPassword: (id, data) => request(`/api/users/${encodeURIComponent(id)}/reset-password`, { method: 'POST', body: JSON.stringify(data) }),
+  assignUserRole: (id, data) => request(`/api/users/${encodeURIComponent(id)}/role`, { method: 'PUT', body: JSON.stringify(data) }),
+  getUserActivity: (id, limit = 50) => request(`/api/users/${encodeURIComponent(id)}/activity?limit=${limit}`),
+  deleteUser: (id) => request(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  exportStaffUrl: (format = 'csv') => `/api/users/export/records?format=${format}`,
+
+  // Staff aliases
+  getStaff: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/staff${qs ? `?${qs}` : ''}`);
+  },
+  getStaffDetail: (id) => request(`/api/staff/${encodeURIComponent(id)}`),
+  createStaff: (data) => request('/api/staff', { method: 'POST', body: JSON.stringify(data) }),
+  updateStaff: (id, data) => request(`/api/staff/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  updateStaffStatus: (id, data) => request(`/api/staff/${encodeURIComponent(id)}/status`, { method: 'PUT', body: JSON.stringify(data) }),
+  resetStaffPassword: (id, data) => request(`/api/staff/${encodeURIComponent(id)}/reset-password`, { method: 'POST', body: JSON.stringify(data) }),
+  assignStaffRole: (id, data) => request(`/api/staff/${encodeURIComponent(id)}/role`, { method: 'PUT', body: JSON.stringify(data) }),
+  getStaffActivity: (id, limit = 50) => request(`/api/staff/${encodeURIComponent(id)}/activity?limit=${limit}`),
+  deleteStaff: (id) => request(`/api/staff/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // Medical AI Copilot
   aiQuery: (query) => request('/api/ai/query', { method: 'POST', body: JSON.stringify({ query }) }),
@@ -456,6 +524,15 @@ export const api = {
   getModuleDependents: (id) => request(`/api/modules/${encodeURIComponent(id)}/dependents`),
   getRolesList: () => request('/api/modules/roles/list'),
   createRole: (data) => request('/api/modules/roles', { method: 'POST', body: JSON.stringify(data) }),
+  updateRole: (roleId, data) => request(`/api/modules/roles/${encodeURIComponent(roleId)}`, { method: 'PUT', body: JSON.stringify(data) }),
+  duplicateRole: (roleId, data) => request(`/api/modules/roles/${encodeURIComponent(roleId)}/duplicate`, { method: 'POST', body: JSON.stringify(data) }),
+  deleteRole: (roleId) => request(`/api/modules/roles/${encodeURIComponent(roleId)}`, { method: 'DELETE' }),
+  getRoleStaff: (roleId) => request(`/api/modules/roles/${encodeURIComponent(roleId)}/staff`),
+  updateRolePermissionsBulk: (roleId, permissions) =>
+    request(`/api/modules/roles/${encodeURIComponent(roleId)}/permissions-bulk`, {
+      method: 'PUT',
+      body: JSON.stringify({ permissions })
+    }),
   getRolePermissionMatrix: () => request('/api/modules/roles/matrix'),
   updateRoleModulePermissions: (roleId, moduleId, actions) =>
     request(`/api/modules/roles/${encodeURIComponent(roleId)}/permissions/${encodeURIComponent(moduleId)}`, {
@@ -475,5 +552,90 @@ export const api = {
   getAuthorizationAuditLogs: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/modules/audit-logs/list${qs ? `?${qs}` : ''}`);
-  }
+  },
+
+  // ── App Settings (Extended) ────────────────────────────────────────────────
+  getAppSettings: () => request('/api/settings/app'),
+  updateAppSettings: (data) => request('/api/settings/app', { method: 'PUT', body: JSON.stringify(data) }),
+  getAppSettingsCategory: (category) => request(`/api/settings/app/${category}`),
+  updateAppSettingsCategory: (category, data) =>
+    request(`/api/settings/app/${category}`, { method: 'PUT', body: JSON.stringify(data) }),
+  resetAppSettings: (category = null) =>
+    request('/api/settings/app/reset', { method: 'POST', body: JSON.stringify(category ? { category } : {}) }),
+  exportAppSettings: () => request('/api/settings/app/export/json'),
+
+  // ── Backup & Restore ───────────────────────────────────────────────────────
+  createBackup: (backupType = 'manual', note = '') =>
+    request('/api/backup/create', { method: 'POST', body: JSON.stringify({ backup_type: backupType, note }) }),
+  getBackupList: () => request('/api/backup/list'),
+  getBackupDownloadUrl: (backupId) => `/api/backup/download/${backupId}`,
+  uploadBackupFile: (formData) =>
+    fetch('/api/backup/upload', {
+      method: 'POST',
+      body: formData,
+      headers: { Authorization: `Bearer ${localStorage.getItem('aarogyam_token') || ''}` },
+    }).then((r) => r.json()),
+  getRestorePreview: (backupId) => request(`/api/backup/preview/${backupId}`),
+  restoreBackup: (backupId, mode = 'full', categories = null) =>
+    request('/api/backup/restore', {
+      method: 'POST',
+      body: JSON.stringify({ backup_id: backupId, mode, categories }),
+    }),
+  verifyBackup: (backupId) => request(`/api/backup/verify/${backupId}`, { method: 'POST' }),
+  deleteBackup: (backupId) => request(`/api/backup/${backupId}`, { method: 'DELETE' }),
+  getBackupFolder: () => request('/api/backup/folder'),
+  setBackupFolder: (folder) => request('/api/backup/folder', { method: 'PUT', body: JSON.stringify({ folder }) }),
+  getSchedulerStatus: () => request('/api/backup/scheduler/status'),
+  registerScheduler: (time = '00:00') =>
+    request('/api/backup/scheduler/register', { method: 'POST', body: JSON.stringify({ time }) }),
+  launchSchedulerInstaller: (time = '00:00') =>
+    request('/api/backup/scheduler/launch-installer', { method: 'POST', body: JSON.stringify({ time }) }),
+  unregisterScheduler: () => request('/api/backup/scheduler/unregister', { method: 'POST' }),
+  triggerBackupNow: () => request('/api/backup/scheduler/run-now', { method: 'POST' }),
+  getSchedulerLog: (lines = 50) => request(`/api/backup/scheduler/log?lines=${lines}`),
+
+  // Legacy backup endpoints (kept for compatibility)
+  exportDatabase: () => request('/api/backup/export'),
+  createLocalBackup: () => request('/api/backup/create', { method: 'POST', body: JSON.stringify({ backup_type: 'manual' }) }),
+
+  // =========================================================================
+  // Form Builder, Submodules & Field Access Control
+  // =========================================================================
+  getForms: () => request('/api/forms'),
+  getFormDetail: (formCode) => request(`/api/forms/${formCode}`),
+  createFormSection: (formCode, data) => request(`/api/forms/${formCode}/sections`, { method: 'POST', body: JSON.stringify(data) }),
+  updateFormSection: (formCode, sectionId, data) => request(`/api/forms/${formCode}/sections/${sectionId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFormSection: (formCode, sectionId) => request(`/api/forms/${formCode}/sections/${sectionId}`, { method: 'DELETE' }),
+  createFormField: (formCode, data) => request(`/api/forms/${formCode}/fields`, { method: 'POST', body: JSON.stringify(data) }),
+  updateFormField: (formCode, fieldId, data) => request(`/api/forms/${formCode}/fields/${fieldId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFormField: (formCode, fieldId) => request(`/api/forms/${formCode}/fields/${fieldId}`, { method: 'DELETE' }),
+  removeFormFieldFromLayout: (formCode, fieldKey) => request(`/api/forms/${formCode}/fields/${encodeURIComponent(fieldKey)}/remove`, { method: 'POST' }),
+  restoreFormFieldToLayout: (formCode, fieldKey) => request(`/api/forms/${formCode}/fields/${encodeURIComponent(fieldKey)}/restore`, { method: 'POST' }),
+  permanentlyDeleteFormField: (formCode, fieldKey) => request(`/api/forms/${formCode}/fields/${encodeURIComponent(fieldKey)}/permanent`, { method: 'DELETE' }),
+  saveFormDraft: (formCode, draftData) => request(`/api/forms/${formCode}/draft`, { method: 'POST', body: JSON.stringify(draftData) }),
+  publishFormChanges: (formCode) => request(`/api/forms/${formCode}/publish`, { method: 'POST' }),
+  restoreFormVersion: (formCode, historyId) => request(`/api/forms/${formCode}/history/${encodeURIComponent(historyId)}/restore`, { method: 'POST' }),
+  reorderFormFields: (formCode, orderedFieldIds) => request(`/api/forms/${formCode}/reorder`, { method: 'PUT', body: JSON.stringify({ orderedFieldIds }) }),
+  resetForm: (formCode) => request(`/api/forms/${formCode}/reset`, { method: 'POST' }),
+  previewForm: (formCode, role = 'ADMIN', staffId = null) => request(`/api/forms/${formCode}/preview?role=${encodeURIComponent(role)}${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`),
+  getFormHistory: (formCode) => request(`/api/forms/${formCode}/history`),
+  getFieldPermissions: (formCode, roleId = null, staffId = null) => {
+    let q = '';
+    if (roleId) q = `?roleId=${encodeURIComponent(roleId)}`;
+    else if (staffId) q = `?staffId=${encodeURIComponent(staffId)}`;
+    return request(`/api/forms/${formCode}/permissions${q}`);
+  },
+  saveFieldPermissions: (formCode, data) => request(`/api/forms/${formCode}/permissions`, { method: 'PUT', body: JSON.stringify(data) }),
+  getEffectiveFieldPermissions: (formCode, role = null, staffId = null) => {
+    let params = [];
+    if (role) params.push(`role=${encodeURIComponent(role)}`);
+    if (staffId) params.push(`staffId=${encodeURIComponent(staffId)}`);
+    const q = params.length ? `?${params.join('&')}` : '';
+    return request(`/api/forms/${formCode}/effective-permissions${q}`);
+  },
+  getSubmodules: (moduleId = null) => request(`/api/forms/submodules/all${moduleId ? `?moduleId=${encodeURIComponent(moduleId)}` : ''}`),
+  updateSubmoduleStatus: (submoduleId, isEnabled) => request(`/api/forms/submodules/${encodeURIComponent(submoduleId)}/status`, { method: 'PUT', body: JSON.stringify({ isEnabled }) }),
+  getRoleSubmoduleAccess: (roleId) => request(`/api/forms/submodules/roles/${encodeURIComponent(roleId)}`),
+  updateRoleSubmoduleAccess: (roleId, moduleId, submoduleAccess) => request(`/api/forms/submodules/roles/${encodeURIComponent(roleId)}?moduleId=${encodeURIComponent(moduleId)}`, { method: 'PUT', body: JSON.stringify({ submoduleAccess }) }),
+  setStaffSubmoduleOverride: (staffId, data) => request(`/api/forms/submodules/staff/${encodeURIComponent(staffId)}/override`, { method: 'POST', body: JSON.stringify(data) }),
 };

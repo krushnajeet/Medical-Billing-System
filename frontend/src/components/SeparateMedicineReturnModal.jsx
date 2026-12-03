@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function SeparateMedicineReturnModal({ onClose, onSuccess }) {
   // Customer Details
@@ -293,7 +294,7 @@ export default function SeparateMedicineReturnModal({ onClose, onSuccess }) {
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
-                  <span>Option C: Separate Medicine Return (Without Original Bill)</span>
+                  <span>{getWindowTitle(WINDOW_IDS.SEPARATE_MEDICINE_RETURN)}</span>
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 uppercase tracking-wider border border-amber-300/30">
                     Non-Invoice / Inspection
                   </span>

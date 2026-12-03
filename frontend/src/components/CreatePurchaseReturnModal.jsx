@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function CreatePurchaseReturnModal({ onClose, onSuccess, initialPurchaseId = '' }) {
   const [searchQuery, setSearchQuery] = useState(initialPurchaseId);
@@ -217,7 +218,7 @@ export default function CreatePurchaseReturnModal({ onClose, onSuccess, initialP
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
-                  <span>Create Supplier Medicine Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.CREATE_SUPPLIER_RETURN) || 'Create Supplier Medicine Return'}</span>
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-400/20 text-rose-200 uppercase tracking-wider border border-rose-300/30">
                     Vendor Debit Note
                   </span>

@@ -6,7 +6,7 @@ import json
 import re
 
 from backend.database_adapter import get_db, supplier_to_dict, purchase_to_dict
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.database import get_iso_now
 from python_app.core.models import Supplier, to_minor_units
 from python_app.core.supplier_management import SupplierManagementEngine
@@ -68,7 +68,7 @@ class SupplierImportCommitRequest(BaseModel):
     update_existing: Optional[bool] = False
 
 
-@router.get("/stats")
+@router.get("/stats", dependencies=[Depends(require_any_module_access([("suppliers", "view"), ("purchases", "view"), ("dashboard", "view"), ("reports", "view")]))])
 def get_supplier_statistics():
     """Real-time dynamic KPI metrics across all suppliers, purchases, and payments."""
     db = get_db()
@@ -159,7 +159,7 @@ def list_suppliers(
     }
 
 
-@router.get("/{id}")
+@router.get("/{id}", dependencies=[Depends(require_any_module_access([("suppliers", "view"), ("purchases", "view"), ("payments", "view"), ("supplier_returns", "view")]))])
 def get_supplier_detail(id: str):
     """Retrieve complete supplier dossier with purchases, payments, and ledger."""
     db = get_db()
@@ -169,7 +169,7 @@ def get_supplier_detail(id: str):
     return {"success": True, **profile}
 
 
-@router.get("/{id}/ledger")
+@router.get("/{id}/ledger", dependencies=[Depends(require_any_module_access([("suppliers", "view"), ("accounts", "view"), ("payments", "view")]))])
 def get_supplier_ledger(id: str, from_date: str = "", to_date: str = ""):
     """Retrieve chronological running balance ledger for supplier."""
     db = get_db()
@@ -190,7 +190,7 @@ def get_supplier_ledger(id: str, from_date: str = "", to_date: str = ""):
     }
 
 
-@router.get("/{id}/statement/pdf")
+@router.get("/{id}/statement/pdf", dependencies=[Depends(require_any_module_access([("suppliers", "print"), ("suppliers", "export"), ("payments", "view"), ("reports", "view")]))])
 def get_supplier_statement_pdf(id: str):
     """Download official PDF account statement and ledger for supplier."""
     db = get_db()
@@ -421,7 +421,7 @@ def delete_supplier(id: str, force: bool = False, current_user: Dict[str, Any] =
     }
 
 
-@router.post("/{id}/payment")
+@router.post("/{id}/payment", dependencies=[Depends(require_any_module_access([("suppliers", "edit"), ("payments", "add")]))])
 def record_supplier_payment(id: str, req: SupplierPaymentRequest):
     """Record payment disbursement to supplier, reduce payable balance, and update purchase."""
     db = get_db()
@@ -444,7 +444,7 @@ def record_supplier_payment(id: str, req: SupplierPaymentRequest):
 
 # ── Import & Export Handlers ──
 
-@router.post("/import/preview")
+@router.post("/import/preview", dependencies=[Depends(require_module_access("suppliers", "import"))])
 async def preview_supplier_import(file: UploadFile = File(...)):
     """Preview supplier file (CSV, XLSX, JSON) with validation and deduplication."""
     content = await file.read()
@@ -458,7 +458,7 @@ async def preview_supplier_import(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail=f"File preview failed: {str(e)}")
 
 
-@router.post("/import/commit")
+@router.post("/import/commit", dependencies=[Depends(require_module_access("suppliers", "import"))])
 def commit_supplier_import(req: SupplierImportCommitRequest):
     """Commit validated supplier rows into database."""
     if not req.rows:
@@ -476,7 +476,7 @@ def commit_supplier_import(req: SupplierImportCommitRequest):
         raise HTTPException(status_code=500, detail=f"Import commit error: {str(e)}")
 
 
-@router.get("/export/csv")
+@router.get("/export/csv", dependencies=[Depends(require_any_module_access([("suppliers", "export"), ("reports", "export")]))])
 def export_suppliers_csv(
     ids: Optional[str] = None,
     supplier_type: str = "ALL",
@@ -495,7 +495,7 @@ def export_suppliers_csv(
     )
 
 
-@router.get("/export/xlsx")
+@router.get("/export/xlsx", dependencies=[Depends(require_any_module_access([("suppliers", "export"), ("reports", "export")]))])
 def export_suppliers_xlsx(
     ids: Optional[str] = None,
     supplier_type: str = "ALL",
@@ -514,7 +514,7 @@ def export_suppliers_xlsx(
     )
 
 
-@router.get("/export/pdf")
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("suppliers", "export"), ("suppliers", "print"), ("reports", "export")]))])
 def export_suppliers_pdf(
     ids: Optional[str] = None,
     supplier_type: str = "ALL",
@@ -534,7 +534,7 @@ def export_suppliers_pdf(
     )
 
 
-@router.get("/export/json")
+@router.get("/export/json", dependencies=[Depends(require_any_module_access([("suppliers", "export"), ("reports", "export")]))])
 def export_suppliers_json(
     ids: Optional[str] = None,
     supplier_type: str = "ALL",
@@ -553,7 +553,7 @@ def export_suppliers_json(
     )
 
 
-@router.get("/templates/{format}")
+@router.get("/templates/{format}", dependencies=[Depends(require_module_access("suppliers", "import"))])
 def download_supplier_template(format: str):
     """Download official supplier roster template (CSV, XLSX, JSON)."""
     fmt = format.lower()

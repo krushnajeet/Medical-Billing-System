@@ -10,6 +10,7 @@ import {
   Layers
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function MedicineCategoriesModal({
@@ -101,7 +102,7 @@ export default function MedicineCategoriesModal({
             </div>
             <div>
               <h3 className="font-black text-base leading-tight">
-                Medicine Categories Manager
+                {getWindowTitle(WINDOW_IDS.MEDICINE_CATEGORIES, 'Medicine Categories Manager')}
               </h3>
               <p className="text-[11px] text-blue-100 font-medium">
                 Therapeutic classification of drugs &amp; pharmaceuticals

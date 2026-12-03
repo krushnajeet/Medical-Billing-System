@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function CreateSalesReturnModal({ onClose, onSuccess, initialInvoiceNumber = '' }) {
   const [searchQuery, setSearchQuery] = useState(initialInvoiceNumber);
@@ -241,7 +242,7 @@ export default function CreateSalesReturnModal({ onClose, onSuccess, initialInvo
               </div>
               <div>
                 <h3 className="text-lg font-black tracking-tight text-white flex items-center gap-2">
-                  <span>Create Patient Medicine Return</span>
+                  <span>{getWindowTitle(WINDOW_IDS.CREATE_SALES_RETURN) || 'Create Patient Medicine Return'}</span>
                   <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-purple-400/20 text-purple-200 uppercase tracking-wider border border-purple-300/30">
                     Credit Note Voucher
                   </span>

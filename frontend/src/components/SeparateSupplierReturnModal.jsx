@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import GlobalModalPortal from './GlobalModalPortal';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 
 export default function SeparateSupplierReturnModal({ onClose, onSuccess }) {
   // Supplier Information State
@@ -320,7 +321,7 @@ export default function SeparateSupplierReturnModal({ onClose, onSuccess }) {
                   <span className="text-[10px] text-amber-200">Without Original Purchase Bill</span>
                 </div>
                 <h2 className="text-lg font-black tracking-tight text-white mt-0.5">
-                  Separate Supplier Medicine Return
+                  {getWindowTitle(WINDOW_IDS.SEPARATE_SUPPLIER_RETURN)}
                 </h2>
               </div>
             </div>

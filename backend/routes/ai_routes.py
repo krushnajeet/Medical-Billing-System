@@ -5,9 +5,10 @@ Handles natural language querying, clinical pharmacology, generic salt lookups,
 and voice/text bill generation.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional, Dict, Any
+from backend.module_security import require_authenticated_user, require_module_access
 from python_app.core.ai_service import MedicalAIService
 
 router = APIRouter(prefix="/api/ai", tags=["AI Copilot"])
@@ -22,7 +23,7 @@ class AIGenerateBillRequest(BaseModel):
     prompt: str
 
 
-@router.post("/query")
+@router.post("/query", dependencies=[Depends(require_authenticated_user)])
 def query_ai(req: AIQueryRequest):
     query_text = (req.query or "").strip()
     if not query_text:
@@ -49,7 +50,7 @@ def query_ai(req: AIQueryRequest):
         }
 
 
-@router.post("/generate-bill")
+@router.post("/generate-bill", dependencies=[Depends(require_module_access("billing", "add"))])
 def generate_bill_from_ai(req: AIGenerateBillRequest):
     prompt_text = (req.prompt or "").strip()
     if not prompt_text:

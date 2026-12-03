@@ -17,6 +17,7 @@ import {
   ArrowRight
 } from 'lucide-react';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 function parseInlineMarkdown(text) {
@@ -302,7 +303,7 @@ export default function AICopilotModal({ isOpen, onClose, onApplyBillItems, onSe
             <div>
               <div className="flex items-center gap-2.5">
                 <h3 className="font-extrabold text-base tracking-tight text-white">
-                  ChatGPT Medical Copilot
+                  {getWindowTitle(WINDOW_IDS.AI_COPILOT, 'Medical AI Copilot')}
                 </h3>
                 <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-mono font-bold border border-emerald-500/40 uppercase tracking-wide">
                   Clinical NLP & Telemetry

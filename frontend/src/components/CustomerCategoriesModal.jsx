@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
+import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import GlobalModalPortal from './GlobalModalPortal';
 
 export default function CustomerCategoriesModal({
@@ -122,7 +123,9 @@ export default function CustomerCategoriesModal({
                 <Tag className="w-5 h-5 text-white" />
               </div>
               <div>
-                <h3 className="font-black text-base leading-tight">Customer Categories &amp; Loyalty Tiers</h3>
+                <h3 className="font-black text-base leading-tight">
+                  {getWindowTitle(WINDOW_IDS.PATIENT_CATEGORIES, 'Patient Categories & Loyalty Tiers')}
+                </h3>
                 <p className="text-[11px] text-blue-100 font-medium mt-0.5">
                   Configure default discounts, credit limits, and patient classification
                 </p>

@@ -41,7 +41,9 @@ def medicine_to_dict(med: Medicine) -> Dict[str, Any]:
         "status": med.status,
         "totalStock": int(med.totalStock),
         "createdAt": med.createdAt,
-        "updatedAt": med.updatedAt
+        "updatedAt": med.updatedAt,
+        "customFields": getattr(med, "customFields", {}) or {},
+        "custom_fields": getattr(med, "customFields", {}) or {}
     }
 
 def batch_to_dict(b: MedicineBatch) -> Dict[str, Any]:
@@ -211,7 +213,9 @@ def customer_to_dict(c: Customer) -> Dict[str, Any]:
         "registeredBy": getattr(c, "registeredBy", "System Administrator"),
         "status": getattr(c, "status", "ACTIVE"),
         "createdAt": getattr(c, "createdAt", ""),
-        "updatedAt": getattr(c, "updatedAt", "")
+        "updatedAt": getattr(c, "updatedAt", ""),
+        "customFields": getattr(c, "customFields", {}) or {},
+        "custom_fields": getattr(c, "customFields", {}) or {}
     }
 
 def supplier_to_dict(s: Supplier) -> Dict[str, Any]:
@@ -446,17 +450,61 @@ def settings_to_dict(s: Settings) -> Dict[str, Any]:
     }
 
 def user_to_dict(u: User) -> Dict[str, Any]:
+    full_name = getattr(u, "fullName", "")
+    first_name = getattr(u, "firstName", "")
+    middle_name = getattr(u, "middleName", "")
+    last_name = getattr(u, "lastName", "")
+    if not full_name and (first_name or last_name):
+        full_name = " ".join([p for p in [first_name, middle_name, last_name] if p]).strip()
+
+    phone_val = getattr(u, "mobile", "") or getattr(u, "phone", "") or ""
+    staff_id = getattr(u, "staffId", "") or getattr(u, "id", "")
+    emp_id = getattr(u, "employeeId", "") or getattr(u, "staffId", "") or getattr(u, "id", "")
+
     return {
-        "id": u.id,
-        "username": u.username,
-        "fullName": u.fullName,
-        "role": u.role,
-        "phone": u.phone,
-        "email": u.email,
-        "isActive": bool(u.isActive),
-        "createdAt": u.createdAt,
-        "updatedAt": u.updatedAt
+        "id": getattr(u, "id", ""),
+        "staffId": staff_id,
+        "employeeId": emp_id,
+        "username": getattr(u, "username", ""),
+        "firstName": first_name,
+        "middleName": middle_name,
+        "lastName": last_name,
+        "fullName": full_name or getattr(u, "username", ""),
+        "gender": getattr(u, "gender", ""),
+        "dateOfBirth": getattr(u, "dateOfBirth", ""),
+        "mobile": phone_val,
+        "alternateMobile": getattr(u, "alternateMobile", ""),
+        "phone": phone_val,
+        "email": getattr(u, "email", ""),
+        "residentialAddress": getattr(u, "residentialAddress", "") or getattr(u, "address", ""),
+        "address": getattr(u, "residentialAddress", "") or getattr(u, "address", ""),
+        "city": getattr(u, "city", ""),
+        "state": getattr(u, "state", ""),
+        "country": getattr(u, "country", "India"),
+        "pinCode": getattr(u, "pinCode", ""),
+        "profilePhoto": getattr(u, "profilePhoto", ""),
+        "department": getattr(u, "department", "Pharmacy"),
+        "designation": getattr(u, "designation", "Staff"),
+        "joiningDate": getattr(u, "joiningDate", ""),
+        "employmentType": getattr(u, "employmentType", "Full Time"),
+        "employmentStatus": getattr(u, "employmentStatus", "Active" if getattr(u, "isActive", True) else "Inactive"),
+        "reportingManager": getattr(u, "reportingManager", ""),
+        "branch": getattr(u, "branch", "Main Store"),
+        "employeeNotes": getattr(u, "employeeNotes", "") or getattr(u, "notes", ""),
+        "role": getattr(u, "role", "CASHIER"),
+        "accountStatus": getattr(u, "accountStatus", "Active" if getattr(u, "isActive", True) else "Inactive"),
+        "accountExpiryDate": getattr(u, "accountExpiryDate", ""),
+        "passwordChangeRequired": bool(getattr(u, "passwordChangeRequired", False)),
+        "isActive": bool(getattr(u, "isActive", True)),
+        "lastLogin": getattr(u, "lastLogin", ""),
+        "lastActivity": getattr(u, "lastActivity", ""),
+        "createdBy": getattr(u, "createdBy", "Admin"),
+        "updatedBy": getattr(u, "updatedBy", ""),
+        "createdAt": getattr(u, "createdAt", ""),
+        "updatedAt": getattr(u, "updatedAt", "")
     }
+
+staff_to_dict = user_to_dict
 
 def sale_return_to_dict(r: Any) -> Dict[str, Any]:
     if isinstance(r, dict):

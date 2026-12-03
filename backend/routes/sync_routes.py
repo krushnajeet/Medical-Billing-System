@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
 import uuid
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db
+from backend.module_security import require_admin
 
-router = APIRouter(prefix="/api/sync", tags=["Mobile & Cloud Synchronization"])
+router = APIRouter(prefix="/api/sync", tags=["Mobile & Cloud Synchronization"], dependencies=[Depends(require_admin)])
 
 class SyncMutation(BaseModel):
     entity: str
