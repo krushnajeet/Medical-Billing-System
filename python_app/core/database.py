@@ -41,21 +41,42 @@ class JSONDatabase:
                 self.db_file = os.path.join(target_dir, 'medical_shop_store.json')
                 os.makedirs(target_dir, exist_ok=True)
                 self._data: Dict[str, Any] = {'sequences': {}, 'tables': {}}
+                self._last_stat = None
+                self._user_index_sig = None
+                self._users_by_username: Dict[str, Dict[str, Any]] = {}
+                self._users_by_id: Dict[str, Dict[str, Any]] = {}
                 self.load()
                 self._ensure_defaults()
                 self._initialized = True
+
+    def _update_last_stat(self):
+        try:
+            st = os.stat(self.db_file)
+            self._last_stat = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            self._last_stat = None
 
     def load(self):
         with self._lock:
             if os.path.exists(self.db_file):
                 try:
+                    st = os.stat(self.db_file)
+                    sig = (st.st_mtime_ns, st.st_size)
+                    if getattr(self, '_last_stat', None) == sig and self._data.get('tables'):
+                        return
                     with open(self.db_file, 'r', encoding='utf-8') as f:
                         self._data = json.load(f)
+                    self._last_stat = sig
+                    self._user_index_sig = None
                 except Exception as e:
                     print(f'Error reading database: {e}')
                     self._data = {'sequences': {}, 'tables': {}}
+                    self._last_stat = None
+                    self._user_index_sig = None
             else:
                 self._data = {'sequences': {}, 'tables': {}}
+                self._last_stat = None
+                self._user_index_sig = None
 
             if 'tables' not in self._data:
                 self._data['tables'] = {}
@@ -70,15 +91,23 @@ class JSONDatabase:
             try:
                 with open(temp_file, 'w', encoding='utf-8') as f:
                     json.dump(self._data, f, indent=2)
-                for attempt in range(20):
+                for attempt in range(25):
                     try:
                         os.replace(temp_file, self.db_file)
                         temp_file = None
                         break
                     except PermissionError:
-                        if attempt == 19:
-                            raise
+                        if attempt == 24:
+                            # Fallback if AV/indexer temporarily blocks rename-over-target on Windows
+                            try:
+                                with open(self.db_file, 'w', encoding='utf-8') as out_f:
+                                    json.dump(self._data, out_f, indent=2)
+                                break
+                            except PermissionError:
+                                raise
                         time.sleep(min(0.25, 0.05 * (attempt + 1)))
+                self._update_last_stat()
+                self._user_index_sig = None
             finally:
                 if temp_file and os.path.exists(temp_file):
                     try:
@@ -1136,6 +1165,27 @@ class JSONDatabase:
             return settings
 
     # ==================== Users & Authentication ====================
+    def _ensure_user_indexes(self):
+        users_raw = self._data.get('tables', {}).get('users', [])
+        sig = (id(users_raw), len(users_raw))
+        if getattr(self, '_user_index_sig', None) == sig:
+            return
+        by_uname = {}
+        by_id = {}
+        for u in users_raw:
+            uname = (u.get('username') or '').strip().lower()
+            uemail = (u.get('email') or '').strip().lower()
+            uid = u.get('id') or u.get('_id')
+            if uname:
+                by_uname[uname] = u
+            if uemail and uemail not in by_uname:
+                by_uname[uemail] = u
+            if uid:
+                by_id[uid] = u
+        self._users_by_username = by_uname
+        self._users_by_id = by_id
+        self._user_index_sig = sig
+
     def get_users(self) -> List[User]:
         self.load()
         with self._lock:
@@ -1145,9 +1195,23 @@ class JSONDatabase:
         self.load()
         with self._lock:
             u_clean = username.strip().lower()
-            for u in self._data['tables'].get('users', []):
-                if u.get('username', '').strip().lower() == u_clean or u.get('email', '').strip().lower() == u_clean:
-                    return User.from_dict(u)
+            if not u_clean:
+                return None
+            self._ensure_user_indexes()
+            doc = self._users_by_username.get(u_clean)
+            if doc:
+                return User.from_dict(doc)
+            return None
+
+    def get_user_by_id(self, user_id: str) -> Optional[User]:
+        self.load()
+        with self._lock:
+            if not user_id:
+                return None
+            self._ensure_user_indexes()
+            doc = self._users_by_id.get(user_id)
+            if doc:
+                return User.from_dict(doc)
             return None
 
     def get_user_by_email(self, email: str) -> Optional[User]:

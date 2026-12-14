@@ -464,23 +464,27 @@ def save_field_permissions(
     payload: BulkFieldPermissionsRequest,
     current_user: Dict[str, Any] = Depends(require_admin)
 ):
-    """Saves granular field permissions for a specific role or individual staff member."""
+    """Saves granular field permissions for a specific role or individual staff member in a single atomic write."""
     db = get_db()
-    for item in payload.permissions:
-        FormBuilderEngine.save_field_permission(
-            db=db,
-            form_code=form_code,
-            field_key=item.fieldKey,
-            role_id=payload.roleId,
-            staff_id=payload.staffId,
-            can_view=item.canView if item.canView is not None else True,
-            can_add=item.canAdd if item.canAdd is not None else True,
-            can_edit=item.canEdit if item.canEdit is not None else True,
-            can_export=item.canExport if item.canExport is not None else True,
-            is_restricted=bool(item.isRestricted),
-            isRequired=bool(item.isRequired),
-            changed_by=current_user.get("username", "ADMIN")
-        )
+    with db._lock:
+        for item in payload.permissions:
+            FormBuilderEngine.save_field_permission(
+                db=db,
+                form_code=form_code,
+                field_key=item.fieldKey,
+                role_id=payload.roleId,
+                staff_id=payload.staffId,
+                can_view=item.canView if item.canView is not None else True,
+                can_add=item.canAdd if item.canAdd is not None else True,
+                can_edit=item.canEdit if item.canEdit is not None else True,
+                can_export=item.canExport if item.canExport is not None else True,
+                is_restricted=bool(item.isRestricted),
+                isRequired=bool(item.isRequired),
+                changed_by=current_user.get("username", "ADMIN"),
+                save=False
+            )
+        if payload.permissions:
+            db.save()
     return {"success": True, "message": "Field permissions saved successfully."}
 
 

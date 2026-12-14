@@ -135,8 +135,8 @@
     "backupDirectory": "",
     "schedulerTaskName": "AarogyamMedicalBillingBackup",
     "schedulerRegistered": true,
-    "lastBackupAt": "2026-12-03T21:10:26.752795",
-    "lastBackupFile": "MedicalBilling_Backup_20261203_211026_manual.json",
+    "lastBackupAt": "2026-12-03T21:46:07.650023",
+    "lastBackupFile": "MedicalBilling_Backup_20261203_214607_manual.json",
     "lastBackupStatus": "success",
     "compressBackups": false,
     "excludeAttachments": false
@@ -155,5 +155,5 @@
     "animationsEnabled": true,
     "showWelcomeMessage": true
   },
-  "_savedAt": "2026-12-03T21:15:30.224477"
+  "_savedAt": "2026-12-03T21:46:09.163823"
 }

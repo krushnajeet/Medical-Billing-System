@@ -1146,34 +1146,82 @@ class ModuleManagementEngine:
         return False, f"Permission denied. Role '{role_clean}' lacks '{action_clean}' permission on module '{m.name}'."
 
     @staticmethod
+    def get_all_role_permissions_map(db) -> Dict[str, Dict[str, List[str]]]:
+        """Single-pass grouping of role_permissions as { ROLE_ID: { module_id: [actions] } }."""
+        with db._lock:
+            raw = db._data.get('tables', {}).get('role_permissions', [])
+            mapping: Dict[str, Dict[str, List[str]]] = {}
+            for d in raw:
+                rid = (d.get('roleId') or '').upper().strip()
+                mid = d.get('moduleId')
+                if rid and mid:
+                    mapping.setdefault(rid, {})[mid] = list(d.get('actions') or [])
+            return mapping
+
+    @staticmethod
+    def get_role_staff_counts(db) -> Dict[str, int]:
+        """Single-pass count of users grouped by uppercase role code."""
+        with db._lock:
+            users = db._data.get('tables', {}).get('users', [])
+            counts: Dict[str, int] = {}
+            for u in users:
+                u_role = (u.get('role') or '').upper().strip()
+                if u_role:
+                    counts[u_role] = counts.get(u_role, 0) + 1
+            return counts
+
+    @staticmethod
     def get_user_effective_permissions(db, user_id: str, user_role: str, is_active: bool) -> Dict[str, Any]:
         """
-        Computes the complete effective permissions dictionary for a user across all modules.
-        Used by the frontend to dynamically render accessible menus, buttons, and views.
+        Computes the complete effective permissions dictionary for a user across all modules
+        in O(M + O + RP) single-pass lookups (preserving strict 5-tier precedence).
         """
         all_modules = ModuleManagementEngine.get_all_modules(db)
         user_overrides = ModuleManagementEngine.get_user_overrides(db, user_id) if user_id else []
+        role_clean = (user_role or '').upper().strip()
+
+        role_perms_by_mod: Dict[str, set] = {}
+        if role_clean not in ('SUPER_ADMIN', 'ADMIN'):
+            raw_role_perms = ModuleManagementEngine.get_role_permissions(db, role_clean)
+            for mid, acts in raw_role_perms.items():
+                role_perms_by_mod[mid] = {a.lower().strip() for a in acts}
+
+        # Map overrides as {(moduleId, action): effect} and collect granular overrides
+        ovr_effect_map: Dict[Tuple[str, str], str] = {}
+        resource_overrides_by_mod: Dict[str, Dict[str, bool]] = {}
+        for ovr in user_overrides:
+            act_clean = (ovr.action or '').lower().strip()
+            eff_clean = (ovr.effect or 'ALLOW').upper().strip()
+            if (ovr.moduleId, act_clean) not in ovr_effect_map:
+                ovr_effect_map[(ovr.moduleId, act_clean)] = eff_clean
+            resource_overrides_by_mod.setdefault(ovr.moduleId, {})[ovr.action] = (eff_clean == 'ALLOW')
+
         effective = {}
+        is_valid_user = bool(user_id) and bool(is_active)
 
         for m in all_modules:
             mid = m.id
+            mod_enabled = bool(m.isEnabled)
+            role_acts = role_perms_by_mod.get(mid, set())
+            has_all_role_act = 'all' in role_acts
+
             module_perms = {}
             for act in ALL_ACTIONS:
-                allowed, reason = ModuleManagementEngine.evaluate_permission(
-                    db=db,
-                    user_id=user_id,
-                    user_role=user_role,
-                    is_user_active=is_active,
-                    module_id=mid,
-                    action=act
-                )
+                if not is_valid_user or not mod_enabled:
+                    allowed = False
+                elif role_clean == 'SUPER_ADMIN':
+                    allowed = True
+                else:
+                    ovr_eff = ovr_effect_map.get((mid, act))
+                    if ovr_eff == 'DENY':
+                        allowed = False
+                    elif ovr_eff == 'ALLOW':
+                        allowed = True
+                    elif role_clean == 'ADMIN':
+                        allowed = True
+                    else:
+                        allowed = (act in role_acts) or has_all_role_act
                 module_perms[act] = allowed
-
-            # Collect granular overrides (e.g. view_menu, open_window, view_report, menu:*, window:*, report:*)
-            resource_overrides = {}
-            for ovr in user_overrides:
-                if ovr.moduleId == mid:
-                    resource_overrides[ovr.action] = (ovr.effect or "ALLOW").upper() == "ALLOW"
 
             effective[mid] = {
                 "id": mid,
@@ -1183,7 +1231,7 @@ class ModuleManagementEngine:
                 "isEnabled": m.isEnabled,
                 "canAccess": module_perms.get('view', False),
                 "actions": module_perms,
-                "resourceOverrides": resource_overrides
+                "resourceOverrides": resource_overrides_by_mod.get(mid, {})
             }
 
         return effective

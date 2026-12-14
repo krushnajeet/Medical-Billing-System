@@ -239,6 +239,7 @@ def _list_staff_impl(
     suspended_count = sum(1 for u in users if getattr(u, "accountStatus", "") == "Suspended")
     inactive_count = len(users) - active_count
 
+    serialized_paged = [user_to_dict(u) for u in paged]
     return {
         "success": True,
         "total": total,
@@ -247,8 +248,8 @@ def _list_staff_impl(
         "activeCount": active_count,
         "inactiveCount": inactive_count,
         "suspendedCount": suspended_count,
-        "staff": [user_to_dict(u) for u in paged],
-        "users": [user_to_dict(u) for u in paged]  # backward compatibility alias
+        "staff": serialized_paged,
+        "users": serialized_paged  # backward compatibility alias
     }
 
 

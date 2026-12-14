@@ -30,8 +30,39 @@ export function setCurrentUserInStorage(user) {
   }
 }
 
+const _inFlightGets = new Map();
+const _readCache = new Map();
+
+function invalidateReadCache(prefix = '') {
+  if (!prefix) {
+    _readCache.clear();
+    return;
+  }
+  for (const key of _readCache.keys()) {
+    if (key.startsWith(prefix)) {
+      _readCache.delete(key);
+    }
+  }
+}
+
 async function request(endpoint, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const cacheTtlMs = options.cacheTtlMs || 0;
+  const skipCache = Boolean(options.skipCache);
   const url = `${BASE_URL}${endpoint}`;
+
+  if (method === 'GET' && !skipCache) {
+    if (cacheTtlMs > 0) {
+      const cached = _readCache.get(url);
+      if (cached && Date.now() - cached.ts < cacheTtlMs) {
+        return cached.data;
+      }
+    }
+    if (_inFlightGets.has(url)) {
+      return _inFlightGets.get(url);
+    }
+  }
+
   const headers = {
     ...(options.headers || {})
   };
@@ -46,28 +77,56 @@ async function request(endpoint, options = {}) {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    ...options,
-    headers
-  });
+  const execFetch = async () => {
+    const response = await fetch(url, {
+      ...options,
+      headers
+    });
 
-  const contentType = response.headers.get('content-type') || '';
-  let data = null;
-  if (contentType.includes('application/json')) {
-    data = await response.json();
-  } else {
-    data = await response.text();
+    const contentType = response.headers.get('content-type') || '';
+    let data = null;
+    if (contentType.includes('application/json')) {
+      data = await response.json();
+    } else {
+      data = await response.text();
+    }
+
+    if (!response.ok) {
+      const errMessage = (data && data.detail) || (data && data.error) || (data && data.message) || response.statusText;
+      const error = new Error(errMessage);
+      error.status = response.status;
+      error.data = data;
+      throw error;
+    }
+
+    if (method === 'GET' && cacheTtlMs > 0) {
+      _readCache.set(url, { data, ts: Date.now() });
+    } else if (method !== 'GET') {
+      // Automatically invalidate relevant cached GET endpoints on any mutation
+      if (endpoint.startsWith('/api/modules')) {
+        invalidateReadCache('/api/modules');
+      } else if (endpoint.startsWith('/api/staff') || endpoint.startsWith('/api/users')) {
+        invalidateReadCache('/api/staff');
+        invalidateReadCache('/api/users');
+        invalidateReadCache('/api/modules/roles');
+        invalidateReadCache('/api/modules/users');
+      } else if (endpoint.startsWith('/api/forms')) {
+        invalidateReadCache('/api/forms');
+      }
+    }
+
+    return data;
+  };
+
+  if (method === 'GET' && !skipCache) {
+    const promise = execFetch().finally(() => {
+      _inFlightGets.delete(url);
+    });
+    _inFlightGets.set(url, promise);
+    return promise;
   }
 
-  if (!response.ok) {
-    const errMessage = (data && data.detail) || (data && data.error) || (data && data.message) || response.statusText;
-    const error = new Error(errMessage);
-    error.status = response.status;
-    error.data = data;
-    throw error;
-  }
-
-  return data;
+  return execFetch();
 }
 
 async function downloadFile(endpoint, fallbackFilename = 'export', openInNewTab = false) {
@@ -422,9 +481,9 @@ export const api = {
   exportStaffUrl: (format = 'csv') => `/api/users/export/records?format=${format}`,
 
   // Staff aliases
-  getStaff: (params = {}) => {
+  getStaff: (params = {}, opts = {}) => {
     const qs = new URLSearchParams(params).toString();
-    return request(`/api/staff${qs ? `?${qs}` : ''}`);
+    return request(`/api/staff${qs ? `?${qs}` : ''}`, { cacheTtlMs: 30000, ...opts });
   },
   getStaffDetail: (id) => request(`/api/staff/${encodeURIComponent(id)}`),
   createStaff: (data) => request('/api/staff', { method: 'POST', body: JSON.stringify(data) }),
@@ -514,15 +573,18 @@ export const api = {
   },
   getPurchaseReturnDebitNotePdfUrl: (id) => `/api/purchase-returns/${id}/debit-note-pdf`,
 
+  // Cache control utility
+  invalidateCache: (prefix = '') => invalidateReadCache(prefix),
+
   // Module Management & Access Control
   getMyEffectivePermissions: () => request('/api/modules/effective-permissions'),
-  getModules: () => request('/api/modules'),
-  getModuleSummary: () => request('/api/modules/summary'),
+  getModules: (opts = {}) => request('/api/modules', { cacheTtlMs: 30000, ...opts }),
+  getModuleSummary: (opts = {}) => request('/api/modules/summary', { cacheTtlMs: 30000, ...opts }),
   getModuleDetail: (id) => request(`/api/modules/${encodeURIComponent(id)}`),
   updateModuleStatus: (id, data) =>
     request(`/api/modules/${encodeURIComponent(id)}/status`, { method: 'PUT', body: JSON.stringify(data) }),
   getModuleDependents: (id) => request(`/api/modules/${encodeURIComponent(id)}/dependents`),
-  getRolesList: () => request('/api/modules/roles/list'),
+  getRolesList: (opts = {}) => request('/api/modules/roles/list', { cacheTtlMs: 30000, ...opts }),
   createRole: (data) => request('/api/modules/roles', { method: 'POST', body: JSON.stringify(data) }),
   updateRole: (roleId, data) => request(`/api/modules/roles/${encodeURIComponent(roleId)}`, { method: 'PUT', body: JSON.stringify(data) }),
   duplicateRole: (roleId, data) => request(`/api/modules/roles/${encodeURIComponent(roleId)}/duplicate`, { method: 'POST', body: JSON.stringify(data) }),
@@ -533,7 +595,7 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ permissions })
     }),
-  getRolePermissionMatrix: () => request('/api/modules/roles/matrix'),
+  getRolePermissionMatrix: (opts = {}) => request('/api/modules/roles/matrix', { cacheTtlMs: 30000, ...opts }),
   updateRoleModulePermissions: (roleId, moduleId, actions) =>
     request(`/api/modules/roles/${encodeURIComponent(roleId)}/permissions/${encodeURIComponent(moduleId)}`, {
       method: 'PUT',
@@ -541,8 +603,8 @@ export const api = {
     }),
   resetRolePermissions: (roleId) =>
     request(`/api/modules/roles/${encodeURIComponent(roleId)}/reset`, { method: 'POST' }),
-  getUserPermissionsBreakdown: (userId) =>
-    request(`/api/modules/users/${encodeURIComponent(userId)}/permissions`),
+  getUserPermissionsBreakdown: (userId, opts = {}) =>
+    request(`/api/modules/users/${encodeURIComponent(userId)}/permissions`, { cacheTtlMs: 30000, ...opts }),
   setUserOverride: (userId, data) =>
     request(`/api/modules/users/${encodeURIComponent(userId)}/overrides`, { method: 'PUT', body: JSON.stringify(data) }),
   removeUserOverride: (userId, overrideId) =>
@@ -601,8 +663,8 @@ export const api = {
   // =========================================================================
   // Form Builder, Submodules & Field Access Control
   // =========================================================================
-  getForms: () => request('/api/forms'),
-  getFormDetail: (formCode) => request(`/api/forms/${formCode}`),
+  getForms: (opts = {}) => request('/api/forms', { cacheTtlMs: 30000, ...opts }),
+  getFormDetail: (formCode, opts = {}) => request(`/api/forms/${formCode}`, { cacheTtlMs: 30000, ...opts }),
   createFormSection: (formCode, data) => request(`/api/forms/${formCode}/sections`, { method: 'POST', body: JSON.stringify(data) }),
   updateFormSection: (formCode, sectionId, data) => request(`/api/forms/${formCode}/sections/${sectionId}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteFormSection: (formCode, sectionId) => request(`/api/forms/${formCode}/sections/${sectionId}`, { method: 'DELETE' }),
@@ -619,11 +681,11 @@ export const api = {
   resetForm: (formCode) => request(`/api/forms/${formCode}/reset`, { method: 'POST' }),
   previewForm: (formCode, role = 'ADMIN', staffId = null) => request(`/api/forms/${formCode}/preview?role=${encodeURIComponent(role)}${staffId ? `&staffId=${encodeURIComponent(staffId)}` : ''}`),
   getFormHistory: (formCode) => request(`/api/forms/${formCode}/history`),
-  getFieldPermissions: (formCode, roleId = null, staffId = null) => {
+  getFieldPermissions: (formCode, roleId = null, staffId = null, opts = {}) => {
     let q = '';
     if (roleId) q = `?roleId=${encodeURIComponent(roleId)}`;
     else if (staffId) q = `?staffId=${encodeURIComponent(staffId)}`;
-    return request(`/api/forms/${formCode}/permissions${q}`);
+    return request(`/api/forms/${formCode}/permissions${q}`, { cacheTtlMs: 30000, ...opts });
   },
   saveFieldPermissions: (formCode, data) => request(`/api/forms/${formCode}/permissions`, { method: 'PUT', body: JSON.stringify(data) }),
   getEffectiveFieldPermissions: (formCode, role = null, staffId = null) => {
@@ -633,9 +695,9 @@ export const api = {
     const q = params.length ? `?${params.join('&')}` : '';
     return request(`/api/forms/${formCode}/effective-permissions${q}`);
   },
-  getSubmodules: (moduleId = null) => request(`/api/forms/submodules/all${moduleId ? `?moduleId=${encodeURIComponent(moduleId)}` : ''}`),
+  getSubmodules: (moduleId = null, opts = {}) => request(`/api/forms/submodules/all${moduleId ? `?moduleId=${encodeURIComponent(moduleId)}` : ''}`, { cacheTtlMs: 30000, ...opts }),
   updateSubmoduleStatus: (submoduleId, isEnabled) => request(`/api/forms/submodules/${encodeURIComponent(submoduleId)}/status`, { method: 'PUT', body: JSON.stringify({ isEnabled }) }),
-  getRoleSubmoduleAccess: (roleId) => request(`/api/forms/submodules/roles/${encodeURIComponent(roleId)}`),
+  getRoleSubmoduleAccess: (roleId, opts = {}) => request(`/api/forms/submodules/roles/${encodeURIComponent(roleId)}`, { cacheTtlMs: 30000, ...opts }),
   updateRoleSubmoduleAccess: (roleId, moduleId, submoduleAccess) => request(`/api/forms/submodules/roles/${encodeURIComponent(roleId)}?moduleId=${encodeURIComponent(moduleId)}`, { method: 'PUT', body: JSON.stringify({ submoduleAccess }) }),
   setStaffSubmoduleOverride: (staffId, data) => request(`/api/forms/submodules/staff/${encodeURIComponent(staffId)}/override`, { method: 'POST', body: JSON.stringify(data) }),
 };

@@ -19,13 +19,14 @@ export function ModuleProvider({ children }) {
   });
   const [loading, setLoading] = useState(true);
 
+  const userId = user?.id || user?.userId || '';
+  const userRole = (user?.role || '').toUpperCase().trim();
+
   // Load modules list and summary
   const loadModules = useCallback(async () => {
     try {
       setLoading(true);
-      // If user is admin, fetch admin module list & summary
-      const role = (user?.role || '').toUpperCase().trim();
-      if (role === 'ADMIN' || role === 'SUPER_ADMIN') {
+      if (userRole === 'ADMIN' || userRole === 'SUPER_ADMIN') {
         const [resList, resSummary] = await Promise.all([
           api.getModules().catch(() => ({ modules: [] })),
           api.getModuleSummary().catch(() => ({ summary: {} }))
@@ -55,7 +56,7 @@ export function ModuleProvider({ children }) {
     } finally {
       setLoading(false);
     }
-  }, [user, effectivePermissions]);
+  }, [userId, userRole, effectivePermissions]);
 
   useEffect(() => {
     loadModules();

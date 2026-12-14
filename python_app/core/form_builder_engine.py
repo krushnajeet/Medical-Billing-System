@@ -534,7 +534,7 @@ class FormBuilderEngine:
             existing_field_ids = {fld.get('id') for fld in fields_table}
 
             now = get_iso_now()
-            form_added = False
+            changed = sub_added
 
             for f in FACTORY_FORMS:
                 fcode = f["formCode"]
@@ -553,7 +553,7 @@ class FormBuilderEngine:
                         "updatedAt": now,
                         "updatedBy": "SYSTEM"
                     })
-                    form_added = True
+                    changed = True
 
                 for sec in f.get("sections", []):
                     sec_id = f"{fcode}_{sec['sectionCode']}"
@@ -572,6 +572,7 @@ class FormBuilderEngine:
                             "columns": f.get("columns", 2)
                         })
                         existing_section_ids.add(sec_id)
+                        changed = True
 
                     for fld in sec.get("fields", []):
                         fld_id = f"{fcode}_{fld['fieldKey']}"
@@ -611,19 +612,29 @@ class FormBuilderEngine:
                                 "isReportable": False
                             })
                             existing_field_ids.add(fld_id)
+                            changed = True
 
             # Enforce lock and layout defaults on all existing fields
             for fld in fields_table:
                 if fld.get("fieldKey") in ("patientId", "medicineId", "supplierId", "invoiceNumber", "staffId"):
-                    fld["isLocked"] = True
-                    fld["isPrimaryKey"] = True
-                    fld["isInLayout"] = True
+                    if not fld.get("isLocked"):
+                        fld["isLocked"] = True
+                        changed = True
+                    if not fld.get("isPrimaryKey"):
+                        fld["isPrimaryKey"] = True
+                        changed = True
+                    if fld.get("isInLayout") is not True:
+                        fld["isInLayout"] = True
+                        changed = True
                     if not fld.get("lockReason"):
                         fld["lockReason"] = "Primary Key: Automatically generated database record identifier"
+                        changed = True
                 if "isInLayout" not in fld:
                     fld["isInLayout"] = True
+                    changed = True
 
-            db.save()
+            if changed:
+                db.save()
 
     # =========================================================================
     # Submodules Access Control
@@ -1345,7 +1356,8 @@ class FormBuilderEngine:
         can_export: bool = True,
         is_restricted: bool = False,
         isRequired: bool = False,
-        changed_by: str = "ADMIN"
+        changed_by: str = "ADMIN",
+        save: bool = True
     ) -> None:
         target = staff_id or (role_id or "").upper().strip()
         fid = f"fldperm_{form_code}_{field_key}_{target}"
@@ -1383,7 +1395,8 @@ class FormBuilderEngine:
                     "updatedBy": changed_by,
                     "updatedAt": now
                 })
-            db.save()
+            if save:
+                db.save()
 
     @staticmethod
     def get_effective_field_permissions(db, form_code: str, user_role: str, user_id: Optional[str] = None) -> Dict[str, Dict[str, Any]]:

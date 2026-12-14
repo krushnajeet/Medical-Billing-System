@@ -97,11 +97,13 @@ def get_current_user_optional(
         if username:
             u = db.get_user_by_username(username)
         if not u and user_id:
-            users = db.get_users()
-            for cand in users:
-                if cand.id == user_id:
-                    u = cand
-                    break
+            if hasattr(db, "get_user_by_id"):
+                u = db.get_user_by_id(user_id)
+            else:
+                for cand in db.get_users():
+                    if cand.id == user_id:
+                        u = cand
+                        break
 
         if not u or not bool(u.isActive):
             return None

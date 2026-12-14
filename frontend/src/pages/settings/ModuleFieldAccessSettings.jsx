@@ -51,7 +51,7 @@ export default function ModuleFieldAccessSettings() {
       const [modsRes, subsRes, rolesRes, formsRes] = await Promise.all([
         api.getModules(),
         api.getSubmodules(),
-        api.getRoles(),
+        api.getRolesList(),
         api.getForms()
       ]);
 

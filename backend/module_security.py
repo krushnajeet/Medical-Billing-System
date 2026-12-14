@@ -40,11 +40,13 @@ def get_current_user_from_token(
     if username:
         user = db.get_user_by_username(username)
     if not user and user_id:
-        users = db.get_users()
-        for u in users:
-            if u.id == user_id:
-                user = u
-                break
+        if hasattr(db, "get_user_by_id"):
+            user = db.get_user_by_id(user_id)
+        else:
+            for u in db.get_users():
+                if u.id == user_id:
+                    user = u
+                    break
 
     if not user:
         return None

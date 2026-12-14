@@ -112,20 +112,30 @@ def list_all_modules(
     db = get_db()
     modules = ModuleManagementEngine.get_all_modules(db)
     roles = ModuleManagementEngine.get_all_roles(db)
+    all_role_perms = ModuleManagementEngine.get_all_role_permissions_map(db)
+
+    # Pre-compute active dependents count once in O(M)
+    dependents_count: Dict[str, int] = {}
+    for mod in modules:
+        if mod.isEnabled:
+            for dep_id in (mod.dependencies or []):
+                dependents_count[dep_id] = dependents_count.get(dep_id, 0) + 1
 
     results = []
     for m in modules:
         m_dict = m.to_dict()
-        # Find which roles have 'view' permission on this module
         permitted_roles = []
         for r in roles:
-            r_perms = ModuleManagementEngine.get_role_permissions(db, r.id)
-            acts = r_perms.get(m.id, [])
-            if "view" in acts or "all" in acts or r.id in ["SUPER_ADMIN", "ADMIN"]:
+            r_id_up = (r.id or "").upper().strip()
+            if r_id_up in ("SUPER_ADMIN", "ADMIN"):
+                permitted_roles.append(r.name)
+                continue
+            acts = all_role_perms.get(r_id_up, {}).get(m.id, [])
+            if "view" in acts or "all" in acts:
                 permitted_roles.append(r.name)
 
         m_dict["assignedRoles"] = permitted_roles
-        m_dict["activeDependentsCount"] = len(ModuleManagementEngine.get_active_dependents(db, m.id))
+        m_dict["activeDependentsCount"] = dependents_count.get(m.id, 0)
         results.append(m_dict)
 
     return {
@@ -268,10 +278,11 @@ def list_roles(
     """Returns all available user roles in the system with assigned staff counts."""
     db = get_db()
     roles = ModuleManagementEngine.get_all_roles(db)
+    staff_counts = ModuleManagementEngine.get_role_staff_counts(db)
     results = []
     for r in roles:
         r_dict = r.to_dict()
-        r_dict["staffCount"] = ModuleManagementEngine.get_role_staff_count(db, r.id)
+        r_dict["staffCount"] = staff_counts.get((r.id or "").upper().strip(), 0)
         results.append(r_dict)
     return {
         "success": True,
@@ -525,12 +536,14 @@ def get_role_permission_matrix(
     db = get_db()
     modules = ModuleManagementEngine.get_all_modules(db)
     roles = ModuleManagementEngine.get_all_roles(db)
+    all_role_perms = ModuleManagementEngine.get_all_role_permissions_map(db)
 
     matrix = {}
     for r in roles:
+        r_id_up = (r.id or "").upper().strip()
         matrix[r.id] = {
             "role": r.to_dict(),
-            "permissions": ModuleManagementEngine.get_role_permissions(db, r.id)
+            "permissions": all_role_perms.get(r_id_up, {})
         }
 
     return {
@@ -609,12 +622,7 @@ def get_user_permissions_breakdown(
 ):
     """Returns effective permissions, assigned role, and individual overrides for a specific user."""
     db = get_db()
-    users = db.get_users()
-    target_user = None
-    for u in users:
-        if u.id == user_id or u.username.lower() == user_id.lower():
-            target_user = u
-            break
+    target_user = db.get_user_by_id(user_id) or db.get_user_by_username(user_id)
 
     if not target_user:
         raise HTTPException(status_code=404, detail=f"User '{user_id}' not found.")
@@ -643,12 +651,7 @@ def set_user_override(
 ):
     """Sets an explicit individual user override (ALLOW or DENY)."""
     db = get_db()
-    users = db.get_users()
-    target_user = None
-    for u in users:
-        if u.id == user_id or u.username.lower() == user_id.lower():
-            target_user = u
-            break
+    target_user = db.get_user_by_id(user_id) or db.get_user_by_username(user_id)
 
     if not target_user:
         raise HTTPException(status_code=404, detail=f"User '{user_id}' not found.")
