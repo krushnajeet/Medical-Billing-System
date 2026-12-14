@@ -20,7 +20,8 @@ import {
   Layers,
   ChevronLeft,
   ChevronRight,
-  ExternalLink
+  ExternalLink,
+  Eye
 } from 'lucide-react';
 import { api } from '../api';
 import { useModules } from '../context/ModuleContext';
@@ -533,6 +534,22 @@ export default function BillingHistoryView({
                             <button
                               type="button"
                               onClick={() => handleOpenPdf(sale, false)}
+                              className="p-1 hover:bg-indigo-50 rounded text-indigo-600 transition"
+                              title="Open A4 Tax Invoice PDF Directly"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                posSound.playClick();
+                                const id = sale.id || sale._id || sale.invoiceNumber;
+                                try {
+                                  await api.downloadFile(api.getSalePdfUrl(id, false), `Tax_Invoice_${id}.pdf`, false);
+                                } catch (err) {
+                                  alert('PDF download failed: ' + err.message);
+                                }
+                              }}
                               className="p-1 hover:bg-slate-100 rounded text-slate-600 transition"
                               title="Download A4 PDF"
                             >

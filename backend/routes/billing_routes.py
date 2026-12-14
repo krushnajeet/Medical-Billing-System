@@ -247,7 +247,86 @@ def revert_sale(
     """Backward compatible alias for bill cancellation."""
     return cancel_sale(id, req, current_user)
 
-# ==================== PDF Generation (A4 & Thermal) ====================
+# ==================== Reports & Spreadsheet Exports ====================
+
+@router.get("/reports/pdf", dependencies=[Depends(require_any_module_access([("billing", "print"), ("billing", "export"), ("reports", "export"), ("reports", "view")]))])
+def export_billing_report_pdf(
+    category: str = "daily",
+    reportType: str = "",
+    from_date: str = "",
+    to_date: str = "",
+    startDate: str = "",
+    endDate: str = "",
+    inline: bool = True,
+):
+    """Export billing report category as enterprise PDF."""
+    from python_app.core.pdf_reports import generate_report_pdf
+    db = get_db()
+    eff_key = category or reportType or "daily"
+    s_date = from_date or startDate
+    e_date = to_date or endDate
+    pdf_bytes = generate_report_pdf(db, eff_key, start_date=s_date, end_date=e_date)
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="Aarogyam_Billing_{eff_key}.pdf"'}
+    )
+
+
+@router.get("/reports/summary", dependencies=[Depends(require_any_module_access([("billing", "view"), ("reports", "view")]))])
+def get_billing_reports(
+    reportType: str = "DAILY_SALES",
+    category: str = "",
+    startDate: str = "",
+    endDate: str = "",
+    from_date: str = "",
+    to_date: str = ""
+):
+    """Retrieve detailed sales reports across categories with normalized summary and rows."""
+    db = get_db()
+    try:
+        eff_cat = category or reportType
+        s_date = from_date or startDate
+        e_date = to_date or endDate
+        report = BillingManagementEngine.get_billing_reports(
+            db=db,
+            report_type=eff_cat,
+            start_date=s_date,
+            end_date=e_date
+        )
+        # Build summary + rows compatible with BillingReportsView & ReportsPage preview
+        sales = report.get("sales", [])
+        rows = [
+            {
+                "InvoiceNo": s.get("invoiceNumber") or s.get("id"),
+                "Date": str(s.get("saleDate") or s.get("createdAt") or "")[:10],
+                "Customer": s.get("customerName") or "Walk-in",
+                "Mode": s.get("paymentMode") or "CASH",
+                "Total": f"₹{float(s.get('grandTotal') or 0) / (100 if isinstance(s.get('grandTotal'), int) else 1):.2f}",
+                "Paid": f"₹{float(s.get('paidAmount') or 0) / (100 if isinstance(s.get('paidAmount'), int) else 1):.2f}",
+                "label": f"{s.get('invoiceNumber') or s.get('id')} • {s.get('customerName') or 'Walk-in'} ({str(s.get('saleDate') or s.get('createdAt') or '')[:10]})",
+                "count": len(s.get("items") or []) or 1,
+                "taxable": float(s.get("taxableAmount") or 0) / (100 if isinstance(s.get("taxableAmount"), int) else 1),
+                "tax": float(s.get("totalTax") or 0) / (100 if isinstance(s.get("totalTax"), int) else 1),
+                "discount": float(s.get("totalDiscount") or 0) / (100 if isinstance(s.get("totalDiscount"), int) else 1),
+                "total": float(s.get("grandTotal") or 0) / (100 if isinstance(s.get("grandTotal"), int) else 1),
+            }
+            for s in sales[:100]
+        ]
+        report.setdefault("summary", {
+            "totalBills": report.get("totalBills", 0),
+            "totalRevenue": report.get("totalSalesAmount", 0.0),
+            "totalPaid": report.get("totalPaidAmount", 0.0),
+            "totalDue": report.get("totalDueAmount", 0.0),
+        })
+        report.setdefault("rows", rows)
+        return report
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== PDF Generation (A4, Thermal & Payment Receipts) ====================
 
 @router.get("/{id}/pdf", dependencies=[Depends(require_any_module_access([("billing", "print"), ("billing", "export"), ("billing", "view"), ("reports", "view")]))])
 def download_invoice_pdf(id: str, duplicate: bool = False):
@@ -289,26 +368,23 @@ def download_thermal_receipt_pdf(id: str, duplicate: bool = False, width: int = 
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Thermal receipt error: {str(e)}")
 
-# ==================== Reports & Spreadsheet Exports ====================
 
-@router.get("/reports/summary", dependencies=[Depends(require_any_module_access([("billing", "view"), ("reports", "view")]))])
-def get_billing_reports(
-    reportType: str = "DAILY_SALES",
-    startDate: str = "",
-    endDate: str = ""
-):
-    """Retrieve detailed sales reports across 14 categories."""
+@router.get("/{id}/payments/{payment_id}/pdf", dependencies=[Depends(require_any_module_access([("billing", "print"), ("payments", "view"), ("payments", "print"), ("reports", "view")]))])
+def download_sale_payment_receipt_pdf(id: str, payment_id: str, inline: bool = True):
+    """Download official Payment Receipt PDF for an invoice payment."""
+    from python_app.core.pdf_documents import build_payment_receipt_pdf
+    from python_app.core.pdf_reports import find_payment_record
     db = get_db()
-    try:
-        report = BillingManagementEngine.get_billing_reports(
-            db=db,
-            report_type=reportType,
-            start_date=startDate,
-            end_date=endDate
-        )
-        return report
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    payment, party_type, party_info = find_payment_record(db, payment_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail=f"Payment receipt '{payment_id}' not found.")
+    pdf_bytes = build_payment_receipt_pdf(db, payment, party_type=party_type, party_info=party_info)
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="Receipt_{payment_id}.pdf"'}
+    )
 
 @router.get("/export/csv", dependencies=[Depends(require_any_module_access([("billing", "export"), ("reports", "export")]))])
 def export_sales_csv(

@@ -1258,114 +1258,68 @@ class PurchaseManagementEngine:
         return out.getvalue()
 
     @staticmethod
-    def export_pdf(purchases: Any, report_title: str = "OFFICIAL INWARD PURCHASE REGISTER") -> bytes:
-        """Export purchases list to landscape ReportLab PDF."""
+    @staticmethod
+    def export_pdf(purchases: Any, report_title: str = "OFFICIAL INWARD PURCHASE REGISTER", db: Any = None) -> bytes:
+        """Export purchases list to unified enterprise ReportLab PDF."""
+        from python_app.core.pdf_design_system import PALETTE, build_report_pdf, format_currency, format_date, get_pdf_config
         if hasattr(purchases, '_data'):
+            db = purchases
             raw = purchases._data.get('tables', {}).get('purchases', [])
             purchases = [purchase_to_dict(Purchase.from_dict(p)) for p in raw]
 
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=landscape(A4),
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=36
-        )
-
-        styles = getSampleStyleSheet()
-        normal_style = ParagraphStyle(name="Norm8", parent=styles["Normal"], fontName="Helvetica", fontSize=8, leading=10)
-        bold_header_style = ParagraphStyle(name="Head8", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.white)
-
-        story = []
-
-        # Title
-        title_para = Paragraph(f"<b><font size=14 color='#1e3a8a'>{report_title}</font></b>", styles["Normal"])
-        sub_para = Paragraph(f"<font size=8 color='#64748b'>Aarogyam Medical Billing ERP • Procurement Audit Register • Generated: {datetime.now().strftime('%d-%b-%Y %I:%M %p')}</font>", styles["Normal"])
-        story.append(title_para)
-        story.append(sub_para)
-        story.append(Spacer(1, 10))
-
-        # KPI Banner
+        cfg = get_pdf_config(db)
         tot_count = len(purchases)
-        tot_sum = sum(float(p.get('totalAmount') or 0.0) for p in purchases)
-        tot_due = sum(float(p.get('outstandingAmount') or 0.0) for p in purchases)
-        tot_paid = sum(float(p.get('paidAmount') or 0.0) for p in purchases)
+        tot_sum = sum(parse_money(p.get('totalAmount')) for p in purchases)
+        tot_due = sum(parse_money(p.get('outstandingAmount')) for p in purchases)
+        tot_paid = sum(parse_money(p.get('paidAmount')) for p in purchases)
+        tot_tax = sum(parse_money(p.get('taxAmount')) for p in purchases)
+        tot_taxable = sum(parse_money(p.get('taxableAmount')) for p in purchases)
 
-        kpi_data = [
-            [
-                Paragraph(f"<b>Total Invoices:</b> {tot_count}", normal_style),
-                Paragraph(f"<b>Total Purchases:</b> ₹{tot_sum:,.2f}", normal_style),
-                Paragraph(f"<b>Total Disbursed:</b> ₹{tot_paid:,.2f}", normal_style),
-                Paragraph(f"<b>Total Pending Due:</b> <font color='#dc2626'><b>₹{tot_due:,.2f}</b></font>", normal_style)
-            ]
-        ]
-        kpi_table = Table(kpi_data, colWidths=[180, 190, 190, 210])
-        kpi_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f1f5f9')),
-            ('PADDING', (0, 0), (-1, -1), 6),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER')
-        ]))
-        story.append(kpi_table)
-        story.append(Spacer(1, 12))
-
-        # Data Table
-        headers = [
-            Paragraph("<b>#</b>", bold_header_style),
-            Paragraph("<b>Internal Bill #</b>", bold_header_style),
-            Paragraph("<b>Supplier Inv #</b>", bold_header_style),
-            Paragraph("<b>Date</b>", bold_header_style),
-            Paragraph("<b>Distributor / Supplier</b>", bold_header_style),
-            Paragraph("<b>Taxable (₹)</b>", bold_header_style),
-            Paragraph("<b>GST (₹)</b>", bold_header_style),
-            Paragraph("<b>Total (₹)</b>", bold_header_style),
-            Paragraph("<b>Paid (₹)</b>", bold_header_style),
-            Paragraph("<b>Pending (₹)</b>", bold_header_style),
-            Paragraph("<b>Status</b>", bold_header_style)
-        ]
-
-        table_rows = [headers]
+        headers = ["#", "Internal Bill #", "Supplier Inv #", "Date", "Distributor / Supplier", "Taxable", "GST", "Grand Total", "Paid", "Pending", "Status"]
+        rows = []
         for idx, p in enumerate(purchases, 1):
-            tot = float(p.get('totalAmount') or 0.0)
-            due = float(p.get('outstandingAmount') or 0.0)
-            paid = float(p.get('paidAmount') or 0.0)
-            taxable = float(p.get('taxableAmount') or 0.0)
-            gst = float(p.get('taxAmount') or 0.0)
+            tot = parse_money(p.get('totalAmount'))
+            due = parse_money(p.get('outstandingAmount'))
+            paid = parse_money(p.get('paidAmount'))
+            taxable = parse_money(p.get('taxableAmount'))
+            gst = parse_money(p.get('taxAmount'))
+            rows.append([
+                str(idx),
+                p.get('purchaseInvoiceNumber', '—'),
+                p.get('supplierInvoiceNumber') or '—',
+                format_date(p.get('purchaseDate') or p.get('createdAt'), cfg),
+                p.get('supplierName') or '—',
+                format_currency(taxable, cfg),
+                format_currency(gst, cfg),
+                format_currency(tot, cfg),
+                format_currency(paid, cfg),
+                format_currency(due, cfg),
+                p.get('status') or 'RECEIVED',
+            ])
 
-            row = [
-                Paragraph(str(idx), normal_style),
-                Paragraph(f"<b>{p.get('purchaseInvoiceNumber', '')}</b>", normal_style),
-                Paragraph(p.get('supplierInvoiceNumber', '-'), normal_style),
-                Paragraph(str(p.get('purchaseDate', ''))[:10], normal_style),
-                Paragraph(f"<b>{p.get('supplierName', '-')}</b>", normal_style),
-                Paragraph(f"₹{taxable:,.2f}", normal_style),
-                Paragraph(f"₹{gst:,.2f}", normal_style),
-                Paragraph(f"<b>₹{tot:,.2f}</b>", normal_style),
-                Paragraph(f"₹{paid:,.2f}", normal_style),
-                Paragraph(f"<font color='{'#dc2626' if due > 0 else '#16a34a'}'>₹{due:,.2f}</font>", normal_style),
-                Paragraph(p.get('status', 'RECEIVED'), normal_style)
-            ]
-            table_rows.append(row)
-
-        data_table = Table(table_rows, colWidths=[24, 80, 80, 60, 160, 65, 55, 75, 65, 65, 41])
-        data_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2563eb')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('PADDING', (0, 0), (-1, -1), 4),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8fafc')])
-        ]))
-
-        story.append(data_table)
-        doc.build(story, canvasmaker=NumberedCanvas)
-        return buffer.getvalue()
+        return build_report_pdf(
+            db=db,
+            report_title=report_title,
+            report_subtitle="Procurement Audit Register",
+            headers=headers,
+            rows=rows,
+            col_weights=[22, 78, 78, 60, 155, 65, 56, 75, 68, 68, 55],
+            alignments=["C", "L", "L", "C", "L", "R", "R", "R", "R", "R", "C"],
+            kpis=[
+                ("Total Invoices", str(tot_count)),
+                ("Total Purchases", format_currency(tot_sum, cfg)),
+                ("Total Disbursed", format_currency(tot_paid, cfg)),
+                ("Total Pending Due", format_currency(tot_due, cfg)),
+            ],
+            totals_row=["", "TOTAL", "", "", f"{tot_count} Bills", format_currency(tot_taxable, cfg), format_currency(tot_tax, cfg), format_currency(tot_sum, cfg), format_currency(tot_paid, cfg), format_currency(tot_due, cfg), ""],
+            accent_color=PALETTE["navy"],
+            landscape_mode=True,
+        )
 
     @staticmethod
     def generate_purchase_invoice_pdf(db: JSONDatabase, purchase_id: str) -> bytes:
         """Generate official Inward Goods Receipt Note (GRN) / Purchase Bill PDF."""
+        from python_app.core.pdf_documents import build_purchase_invoice_pdf
         db.load()
         purchases_table = db._data.get('tables', {}).get('purchases', [])
         target = None
@@ -1378,167 +1332,11 @@ class PurchaseManagementEngine:
             raise ValueError(f"Purchase invoice {purchase_id} not found.")
 
         p = purchase_to_dict(Purchase.from_dict(target))
-
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=A4,
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=36
-        )
-
-        styles = getSampleStyleSheet()
-        normal_style = ParagraphStyle(name="PNormal", parent=styles["Normal"], fontName="Helvetica", fontSize=9, leading=12)
-        bold_style = ParagraphStyle(name="PBold", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=9, leading=12)
-        header_bold = ParagraphStyle(name="HBold", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, textColor=colors.white)
-
-        story = []
-
-        # Store Info from Settings
-        settings_raw = db._data.get('tables', {}).get('settings', [])
-        shop_name = "Aarogyam Pharmacy & Super Speciality Medicals"
-        shop_addr = "104, Medical Square, Near Civil Hospital, Pune, Maharashtra 411001"
-        shop_phone = "+91 98200 11223"
-        shop_gstin = "27AAAAA0000A1Z5"
-        shop_dl = "MH-TZ-20B-12345, 21B-12346"
-
-        if settings_raw:
-            s0 = settings_raw[0]
-            shop_name = s0.get('shopName') or shop_name
-            shop_addr = s0.get('shopAddress') or shop_addr
-            shop_phone = s0.get('shopPhone') or shop_phone
-            shop_gstin = s0.get('shopGstin') or shop_gstin
-            shop_dl = s0.get('shopDrugLicense') or shop_dl
-
-        # Document Header
-        story.append(Paragraph(f"<b><font size=14 color='#1e3a8a'>{shop_name.upper()}</font></b>", styles["Normal"]))
-        story.append(Paragraph(f"<font size=8 color='#475569'>{shop_addr} • Phone: {shop_phone}</font>", styles["Normal"]))
-        story.append(Paragraph(f"<font size=8 color='#475569'>GSTIN: <b>{shop_gstin}</b> • Drug License: <b>{shop_dl}</b></font>", styles["Normal"]))
-        story.append(Spacer(1, 8))
-        story.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#2563eb"), spaceAfter=10))
-
-        # Title Box
-        story.append(Paragraph(f"<b><font size=12 color='#0f172a'>GOODS RECEIPT NOTE (GRN) / INWARD PURCHASE BILL</font></b>", styles["Normal"]))
-        story.append(Spacer(1, 8))
-
-        # Two-column Info: Supplier Info vs Bill Info
-        sup_info = f"""
-        <b>DISTRIBUTOR / SUPPLIER:</b><br/>
-        <b>{p.get('supplierName')}</b><br/>
-        Supplier ID: {p.get('supplierId') or '-'}<br/>
-        GSTIN: {p.get('supplierGstin') or 'Unregistered'}<br/>
-        State: {p.get('supplierState', 'Maharashtra')} (Code: {p.get('supplierStateCode', '27')})
-        """
-
-        bill_info = f"""
-        <b>PURCHASE DETAILS:</b><br/>
-        Internal Bill No: <b>{p.get('purchaseInvoiceNumber')}</b><br/>
-        Supplier Invoice No: <b>{p.get('supplierInvoiceNumber')}</b><br/>
-        Purchase Date: {str(p.get('purchaseDate'))[:10]}<br/>
-        Payment Terms: {p.get('paymentTerms', 'Net 30')}<br/>
-        Purchase Type: {p.get('purchaseType', 'CREDIT')}
-        """
-
-        meta_table = Table([
-            [Paragraph(sup_info, normal_style), Paragraph(bill_info, normal_style)]
-        ], colWidths=[260, 260])
-        meta_table.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('PADDING', (0, 0), (-1, -1), 6),
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f8fafc')),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1'))
-        ]))
-        story.append(meta_table)
-        story.append(Spacer(1, 14))
-
-        # Items Table
-        item_headers = [
-            Paragraph("<b>#</b>", header_bold),
-            Paragraph("<b>Medicine Name</b>", header_bold),
-            Paragraph("<b>Batch</b>", header_bold),
-            Paragraph("<b>Expiry</b>", header_bold),
-            Paragraph("<b>Qty + Free</b>", header_bold),
-            Paragraph("<b>Rate (₹)</b>", header_bold),
-            Paragraph("<b>Taxable (₹)</b>", header_bold),
-            Paragraph("<b>GST %</b>", header_bold),
-            Paragraph("<b>Total (₹)</b>", header_bold)
-        ]
-
-        item_rows = [item_headers]
-        for idx, it in enumerate(p.get('items', []), 1):
-            qty_str = f"{it.get('quantity', 0)}" + (f" + {it.get('freeQuantity')}" if it.get('freeQuantity') else "")
-            row = [
-                Paragraph(str(idx), normal_style),
-                Paragraph(f"<b>{it.get('medicineName')}</b>", normal_style),
-                Paragraph(it.get('batchNumber', ''), normal_style),
-                Paragraph(it.get('expiryDate', ''), normal_style),
-                Paragraph(qty_str, normal_style),
-                Paragraph(f"₹{float(it.get('purchasePrice') or 0.0):.2f}", normal_style),
-                Paragraph(f"₹{float(it.get('taxableAmount') or 0.0):.2f}", normal_style),
-                Paragraph(f"{float(it.get('gstRate') or 0.0):.1f}%", normal_style),
-                Paragraph(f"<b>₹{float(it.get('totalAmount') or 0.0):.2f}</b>", normal_style)
-            ]
-            item_rows.append(row)
-
-        items_table = Table(item_rows, colWidths=[20, 150, 60, 55, 55, 55, 55, 40, 60])
-        items_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e40af')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('PADDING', (0, 0), (-1, -1), 4),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8fafc')])
-        ]))
-        story.append(items_table)
-        story.append(Spacer(1, 14))
-
-        # Financial Summary Table (Right aligned)
-        subtotal = float(p.get('subtotal') or 0.0)
-        disc = float(p.get('additionalDiscount') or 0.0)
-        cgst = float(p.get('cgstAmount') or 0.0)
-        sgst = float(p.get('sgstAmount') or 0.0)
-        igst = float(p.get('igstAmount') or 0.0)
-        charges = float(p.get('transportCharges') or 0.0) + float(p.get('additionalCharges') or 0.0)
-        grand = float(p.get('totalAmount') or 0.0)
-        paid = float(p.get('paidAmount') or 0.0)
-        due = float(p.get('outstandingAmount') or 0.0)
-
-        summary_rows = [
-            [Paragraph("Subtotal Before Tax:", normal_style), Paragraph(f"₹{subtotal:,.2f}", bold_style)],
-            [Paragraph("Additional Bill Discount:", normal_style), Paragraph(f"-₹{disc:,.2f}", normal_style)],
-            [Paragraph("CGST Total:", normal_style), Paragraph(f"₹{cgst:,.2f}", normal_style)],
-            [Paragraph("SGST Total:", normal_style), Paragraph(f"₹{sgst:,.2f}", normal_style)],
-            [Paragraph("IGST Total:", normal_style), Paragraph(f"₹{igst:,.2f}", normal_style)],
-            [Paragraph("Transportation / Other Charges:", normal_style), Paragraph(f"₹{charges:,.2f}", normal_style)],
-            [Paragraph("<b>Grand Total:</b>", bold_style), Paragraph(f"<b>₹{grand:,.2f}</b>", bold_style)],
-            [Paragraph("Paid Amount:", normal_style), Paragraph(f"₹{paid:,.2f}", normal_style)],
-            [Paragraph("<b>Outstanding Payable:</b>", bold_style), Paragraph(f"<b><font color='{'#dc2626' if due > 0 else '#16a34a'}'>₹{due:,.2f}</font></b>", bold_style)]
-        ]
-
-        summary_table = Table(summary_rows, colWidths=[150, 100])
-        summary_table.setStyle(TableStyle([
-            ('ALIGN', (0, 0), (-1, -1), 'RIGHT'),
-            ('PADDING', (0, 0), (-1, -1), 3),
-            ('LINEABOVE', (0, 6), (1, 6), 1, colors.HexColor('#0f172a')),
-            ('LINEBELOW', (0, 6), (1, 6), 1, colors.HexColor('#0f172a')),
-        ]))
-
-        # Container table for layout: Signatures on Left, Summary on Right
-        sig_text = """
-        <br/><br/>
-        <b>Store Receiver Signature:</b> ___________________________<br/><br/>
-        <b>Pharmacist In-Charge:</b> ___________________________<br/><br/>
-        <i>Note: System-generated verification document under Indian Drugs & Cosmetics Act.</i>
-        """
-        container = Table([
-            [Paragraph(sig_text, normal_style), summary_table]
-        ], colWidths=[260, 260])
-        container.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'TOP')
-        ]))
-        story.append(container)
-
-        doc.build(story)
-        return buffer.getvalue()
+        supplier_extra = None
+        sup_id = p.get('supplierId')
+        if sup_id:
+            for s in db._data.get('tables', {}).get('suppliers', []):
+                if s.get('supplierId') == sup_id or s.get('_id') == sup_id or s.get('id') == sup_id:
+                    supplier_extra = s
+                    break
+        return build_purchase_invoice_pdf(db, p, supplier_extra=supplier_extra)

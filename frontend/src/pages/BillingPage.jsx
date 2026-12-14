@@ -512,8 +512,12 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         posSound.playSuccess();
         clearCart();
         setIsCheckoutModalOpen(false);
-        if (autoPrint && onSelectSaleForPrint) {
-          onSelectSaleForPrint(res.sale);
+        if (autoPrint) {
+          const invRef = res.sale.invoiceNumber || res.sale.id;
+          api.openPdfDirect(api.getSalePdfUrl(invRef, false), `Tax_Invoice_${invRef}.pdf`).catch((e) => {
+            console.error('Direct Bill PDF open failed:', e);
+            if (onSelectSaleForPrint) onSelectSaleForPrint(res.sale);
+          });
         } else {
           setCreatedInvoiceDetailId(res.sale.invoiceNumber || res.sale.id);
         }
@@ -598,8 +602,12 @@ export default function BillingPage({ onOpenMenu, onOpenHeldBills, onSelectSaleF
         posSound.playSuccess();
         clearCart();
         setIsCheckoutModalOpen(false);
-        if (autoPrint && onSelectSaleForPrint) {
-          onSelectSaleForPrint(res.sale);
+        if (autoPrint) {
+          const invRef = res.sale.invoiceNumber || res.sale.id;
+          api.openPdfDirect(api.getSalePdfUrl(invRef, false), `Tax_Invoice_${invRef}.pdf`).catch((e) => {
+            console.error('Direct Bill PDF open failed:', e);
+            if (onSelectSaleForPrint) onSelectSaleForPrint(res.sale);
+          });
         } else {
           setCreatedInvoiceDetailId(res.sale.invoiceNumber || res.sale.id);
         }

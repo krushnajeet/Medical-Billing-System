@@ -208,6 +208,16 @@ export default function ReportsPage({ onSelectSaleForPrint, initialReportSubTab 
     }
   };
 
+  const handlePreviewPdf = (rep) => {
+    if (!canViewReport(rep)) {
+      posSound.playWarning();
+      alert(`Access denied: You do not have permission to view "${rep.name}".`);
+      return;
+    }
+    posSound.playClick();
+    api.openPdfDirect(api.getReportPdfUrl(rep.id), `${rep.id}.pdf`).catch((err) => alert('Failed to open PDF: ' + err.message));
+  };
+
   const handleDownloadReport = async (rep, format) => {
     if (!canViewReport(rep) || !canExport) {
       posSound.playWarning();
@@ -217,7 +227,9 @@ export default function ReportsPage({ onSelectSaleForPrint, initialReportSubTab 
     posSound.playClick();
     try {
       let url = '';
-      if (rep.medicineReportKey) {
+      if (format === 'pdf') {
+        url = api.getReportPdfUrl(rep.id, { inline: false });
+      } else if (rep.medicineReportKey) {
         url = `/api/medicines/reports/${rep.medicineReportKey}?format=${format}`;
       } else if (rep.customerReportKey) {
         const qs = rep.customerReportKey === 'due' ? 'has_due=true' : rep.customerReportKey === 'inactive' ? 'status=INACTIVE' : rep.customerReportKey === 'medical' ? 'include_medical=true' : '';
@@ -421,14 +433,25 @@ export default function ReportsPage({ onSelectSaleForPrint, initialReportSubTab 
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenReport(rep)}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
-                  >
-                    <Eye className="w-3 h-3" />
-                    <span>Open Report</span>
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReport(rep)}
+                      className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
+                    >
+                      <Eye className="w-3 h-3" />
+                      <span>Data</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePreviewPdf(rep)}
+                      className="px-2.5 py-1.5 bg-teal-700 hover:bg-teal-600 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 transition"
+                      title="Preview & Print Enterprise PDF"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>PDF</span>
+                    </button>
+                  </div>
 
                   {canExport && (
                     <div className="flex items-center gap-1">
@@ -458,13 +481,33 @@ export default function ReportsPage({ onSelectSaleForPrint, initialReportSubTab 
                 <h4 className="font-black text-slate-900 text-sm">{activeReportPreview.name}</h4>
                 <p className="text-xs text-slate-500">{activeReportPreview.description}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveReportPreview(null)}
-                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handlePreviewPdf(activeReportPreview)}
+                  className="px-3 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-xs font-bold flex items-center gap-1"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Preview / Print PDF</span>
+                </button>
+                {canExport && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadReport(activeReportPreview, 'pdf')}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Download PDF</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveReportPreview(null)}
+                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {previewLoading ? (

@@ -868,216 +868,68 @@ class MedicineImportExportManager:
         return output.getvalue()
 
     @staticmethod
+    @staticmethod
     def export_pdf(
         medicines: List[Dict[str, Any]],
         report_type: str = "inventory",
         title: str = "OFFICIAL MEDICINE INVENTORY DIRECTORY"
     ) -> bytes:
-        """Generates publication-quality landscape ReportLab PDF report."""
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=landscape(A4),
-            leftMargin=28,
-            rightMargin=28,
-            topMargin=32,
-            bottomMargin=38
-        )
-        
-        styles = getSampleStyleSheet()
-        
-        header_title = ParagraphStyle(
-            'HeaderTitle',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=15,
-            leading=18,
-            textColor=colors.HexColor('#1E3A8A'),
-            alignment=TA_LEFT
-        )
-        
-        header_sub = ParagraphStyle(
-            'HeaderSub',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=8,
-            leading=11,
-            textColor=colors.HexColor('#64748B'),
-            alignment=TA_LEFT
-        )
-        
-        meta_right = ParagraphStyle(
-            'MetaRight',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=8,
-            leading=11,
-            textColor=colors.HexColor('#475569'),
-            alignment=TA_RIGHT
-        )
-        
-        th_style = ParagraphStyle(
-            'TH',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=7.5,
-            leading=9,
-            textColor=colors.white,
-            alignment=TA_CENTER
-        )
-        
-        td_style = ParagraphStyle(
-            'TD',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=7,
-            leading=8.5,
-            textColor=colors.HexColor('#0F172A'),
-            alignment=TA_LEFT
-        )
-        
-        td_bold = ParagraphStyle(
-            'TDBold',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=7,
-            leading=8.5,
-            textColor=colors.HexColor('#0F172A'),
-            alignment=TA_LEFT
-        )
-        
-        td_center = ParagraphStyle(
-            'TDCenter',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=7,
-            leading=8.5,
-            textColor=colors.HexColor('#0F172A'),
-            alignment=TA_CENTER
-        )
-        
-        td_right = ParagraphStyle(
-            'TDRight',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=7,
-            leading=8.5,
-            textColor=colors.HexColor('#059669'),
-            alignment=TA_RIGHT
-        )
+        """Generates enterprise paginated landscape ReportLab PDF report."""
+        from python_app.core.pdf_design_system import PALETTE, build_report_pdf, format_currency, format_date, get_pdf_config, pdf_text, build_styles
+        cfg = get_pdf_config()
+        styles = build_styles(cfg, accent_color=PALETTE["navy"])
 
-        elements = []
-        
-        # 1. Header Box
-        header_table = Table([
-            [
-                Paragraph("<b>AAROGYAM HEALTHCARE &amp; PHARMACY POS</b><br/>"
-                          f"<font size=11><b>{title}</b></font><br/>"
-                          "Enterprise Drug Formulation, Batch Tracking, &amp; Valuation Registry", header_title),
-                Paragraph(f"<b>Report Run Date:</b> {datetime.now().strftime('%d %b %Y, %I:%M %p')}<br/>"
-                          f"<b>Scope:</b> {len(medicines)} Item Records<br/>"
-                          "<b>Compliance:</b> Schedule H/H1/X &amp; GST Ready", meta_right)
-            ]
-        ], colWidths=[520, 260])
-        header_table.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        elements.append(header_table)
-        elements.append(Spacer(1, 6))
-        elements.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor('#1E3A8A'), spaceBefore=2, spaceAfter=8))
-
-        # 2. Key Metrics Summary Strip
         total_qty = sum(int(m.get('totalStock', 0)) for m in medicines)
         total_val = sum(int(m.get('totalStock', 0)) * float((m.get('activeBatch') or {}).get('purchasePrice') or 0.0) for m in medicines)
+        total_retail = sum(int(m.get('totalStock', 0)) * float((m.get('activeBatch') or {}).get('sellingPrice') or (m.get('activeBatch') or {}).get('mrp') or 0.0) for m in medicines)
         low_count = sum(1 for m in medicines if int(m.get('totalStock', 0)) <= int(m.get('minimumStock', 10)))
-        
-        kpi_table = Table([
-            [
-                Paragraph(f"<b>Total Catalog Items:</b> {len(medicines)}", td_style),
-                Paragraph(f"<b>Total Units in Stock:</b> {total_qty:,}", td_style),
-                Paragraph(f"<b>Stock Valuation (Cost):</b> Rs. {total_val:,.2f}", td_bold),
-                Paragraph(f"<b>Low Stock Alerts:</b> <font color='#DC2626'>{low_count} Items</font>", td_bold)
-            ]
-        ], colWidths=[195, 195, 200, 190])
-        kpi_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#F1F5F9')),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#CBD5E1')),
-            ('TOPPADDING', (0, 0), (-1, -1), 5),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-            ('LEFTPADDING', (0, 0), (-1, -1), 8),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 8),
-        ]))
-        elements.append(kpi_table)
-        elements.append(Spacer(1, 10))
 
-        # 3. Main Data Table
-        table_headers = [
-            Paragraph("Item ID", th_style),
-            Paragraph("Medicine Name &amp; Generic", th_style),
-            Paragraph("Category", th_style),
-            Paragraph("Manufacturer", th_style),
-            Paragraph("Rack", th_style),
-            Paragraph("Stock", th_style),
-            Paragraph("Active Batch", th_style),
-            Paragraph("Expiry", th_style),
-            Paragraph("Purchase", th_style),
-            Paragraph("MRP", th_style),
-            Paragraph("Selling", th_style)
-        ]
-        
-        table_data = [table_headers]
-        
+        headers = ["Item ID", "Medicine Name & Generic", "Category", "Manufacturer", "Rack", "Stock", "Active Batch", "Expiry", "Purchase", "MRP", "Selling"]
+        rows = []
         for m in medicines:
             batch = m.get('activeBatch') or {}
             med_id = m.get('medicineId') or m.get('id', '')
-            name_txt = f"<b>{m.get('name', '')}</b>"
+            name_html = f"<b>{pdf_text(m.get('name', ''))}</b>"
             if m.get('genericName'):
-                name_txt += f"<br/><font color='#64748B' size=6>{m.get('genericName')}</font>"
-                
+                name_html += f"<br/><font color='#64748B' size='6.5'>{pdf_text(m.get('genericName'))}</font>"
             qty = int(m.get('totalStock', 0))
             min_s = int(m.get('minimumStock', 10))
             if qty == 0:
-                stock_p = Paragraph("<font color='#DC2626'><b>0 (Out)</b></font>", td_center)
+                stock_cell = Paragraph("<font color='#DC2626'><b>0 (Out)</b></font>", styles["td_c"])
             elif qty <= min_s:
-                stock_p = Paragraph(f"<font color='#D97706'><b>{qty} (Low)</b></font>", td_center)
+                stock_cell = Paragraph(f"<font color='#D97706'><b>{qty} (Low)</b></font>", styles["td_c"])
             else:
-                stock_p = Paragraph(f"<font color='#059669'><b>{qty}</b></font>", td_center)
-                
-            exp_str = (batch.get('expiryDate') or '—').split('T')[0]
-            
-            p_price = float(batch.get('purchasePrice') or 0.0)
-            mrp_val = float(batch.get('mrp') or 0.0)
-            s_price = float(batch.get('sellingPrice') or 0.0)
+                stock_cell = Paragraph(f"<font color='#059669'><b>{qty}</b></font>", styles["td_c"])
 
-            table_data.append([
-                Paragraph(f"<font size=6.5><b>{med_id}</b></font>", td_center),
-                Paragraph(name_txt, td_style),
-                Paragraph(m.get('category', 'Tablet'), td_style),
-                Paragraph(m.get('manufacturer', '—'), td_style),
-                Paragraph(m.get('rack') or m.get('storageLocation', '—'), td_center),
-                stock_p,
-                Paragraph(f"<font size=6.5>{batch.get('batchNumber', '—')}</font>", td_center),
-                Paragraph(f"<font size=6.5>{exp_str}</font>", td_center),
-                Paragraph(f"Rs. {p_price:.2f}", td_right),
-                Paragraph(f"Rs. {mrp_val:.2f}", td_right),
-                Paragraph(f"Rs. {s_price:.2f}", td_right)
+            exp_raw = batch.get('expiryDate') or ''
+            rows.append([
+                str(med_id),
+                Paragraph(name_html, styles["td"]),
+                m.get('category') or 'Tablet',
+                m.get('manufacturer') or '—',
+                m.get('rack') or m.get('storageLocation') or '—',
+                stock_cell,
+                batch.get('batchNumber') or '—',
+                format_date(exp_raw, cfg) if exp_raw else '—',
+                format_currency(float(batch.get('purchasePrice') or 0.0), cfg),
+                format_currency(float(batch.get('mrp') or 0.0), cfg),
+                format_currency(float(batch.get('sellingPrice') or 0.0), cfg),
             ])
 
-        col_widths = [60, 160, 85, 95, 55, 45, 65, 55, 55, 50, 55]
-        med_table = Table(table_data, colWidths=col_widths, repeatRows=1)
-        med_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E3A8A')),
-            ('ALIGN', (0, 0), (-1, 0), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')]),
-            ('GRID', (0, 0), (-1, -1), 0.3, colors.HexColor('#CBD5E1')),
-            ('TOPPADDING', (0, 0), (-1, -1), 3),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
-            ('LEFTPADDING', (0, 0), (-1, -1), 4),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        
-        elements.append(med_table)
-        doc.build(elements, canvasmaker=NumberedCanvas)
-        return buffer.getvalue()
+        return build_report_pdf(
+            report_title=title,
+            report_subtitle=f"Scope: {len(medicines)} Catalog Records | Schedule H/H1/X & GST Ready",
+            headers=headers,
+            rows=rows,
+            col_weights=[56, 155, 78, 88, 52, 46, 62, 58, 58, 54, 58],
+            alignments=["C", "L", "L", "L", "C", "C", "C", "C", "R", "R", "R"],
+            kpis=[
+                ("Total Catalog Items", str(len(medicines))),
+                ("Total Units in Stock", f"{total_qty:,}"),
+                ("Cost Valuation", format_currency(total_val, cfg)),
+                ("Low Stock Alerts", f"{low_count} Items"),
+            ],
+            totals_row=["", f"TOTAL ({len(medicines)} Items)", "", "", "", f"{total_qty:,}", "", "", format_currency(total_val, cfg), "", format_currency(total_retail, cfg)],
+            accent_color=PALETTE["navy"],
+            landscape_mode=True,
+        )

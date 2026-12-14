@@ -842,8 +842,8 @@ def get_inventory_report(
         media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         ext = "xlsx"
     else:
-        title = f"{report_type.replace('-', ' ').upper()} REPORT"
-        data = MedicineImportExportManager.export_pdf(med_list, report_type=report_type, title=title)
+        from python_app.core.pdf_reports import generate_report_pdf
+        data = generate_report_pdf(db, report_type, category=category or "")
         media = "application/pdf"
         ext = "pdf"
 

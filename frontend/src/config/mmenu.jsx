@@ -1402,7 +1402,7 @@ export const REPORTS = [
     enabled: true,
     icon: TrendingUp,
     color: 'teal',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'date_wise',
     inBillingReports: true
   },
@@ -1416,7 +1416,7 @@ export const REPORTS = [
     enabled: true,
     icon: CreditCard,
     color: 'emerald',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'payment_mode',
     inBillingReports: true
   },
@@ -1430,7 +1430,7 @@ export const REPORTS = [
     enabled: true,
     icon: RotateCcw,
     color: 'orange',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     exportBaseUrl: '/api/sales-returns/export',
     billingCategory: 'returns',
     inBillingReports: true
@@ -1445,7 +1445,7 @@ export const REPORTS = [
     enabled: true,
     icon: Truck,
     color: 'rose',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     exportBaseUrl: '/api/purchase-returns/export'
   },
   {
@@ -1458,7 +1458,7 @@ export const REPORTS = [
     enabled: true,
     icon: BarChart3,
     color: 'emerald',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'net_sales',
     inBillingReports: true
   },
@@ -1472,7 +1472,7 @@ export const REPORTS = [
     enabled: true,
     icon: TrendingUp,
     color: 'teal',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'daily',
     inBillingReports: true
   },
@@ -1486,7 +1486,7 @@ export const REPORTS = [
     enabled: true,
     icon: Calendar,
     color: 'indigo',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'monthly',
     inBillingReports: true
   },
@@ -1500,7 +1500,7 @@ export const REPORTS = [
     enabled: true,
     icon: IndianRupee,
     color: 'amber',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'outstanding',
     inBillingReports: true
   },
@@ -1558,7 +1558,7 @@ export const REPORTS = [
     enabled: true,
     icon: ShieldCheck,
     color: 'emerald',
-    formats: ['csv']
+    formats: ['pdf', 'csv']
   },
   {
     id: REPORT_IDS.TOP_VELOCITY_REPORT,
@@ -1570,7 +1570,7 @@ export const REPORTS = [
     enabled: true,
     icon: TrendingUp,
     color: 'teal',
-    formats: ['csv']
+    formats: ['pdf', 'csv']
   },
   {
     id: REPORT_IDS.WEEKLY_SALES_REPORT,
@@ -1582,7 +1582,7 @@ export const REPORTS = [
     enabled: true,
     icon: Calendar,
     color: 'teal',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'weekly',
     inBillingReports: true
   },
@@ -1596,7 +1596,7 @@ export const REPORTS = [
     enabled: true,
     icon: Users,
     color: 'violet',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'patient_wise',
     inBillingReports: true
   },
@@ -1610,7 +1610,7 @@ export const REPORTS = [
     enabled: true,
     icon: TrendingUp,
     color: 'emerald',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'walk_in',
     inBillingReports: true
   },
@@ -1624,7 +1624,7 @@ export const REPORTS = [
     enabled: true,
     icon: Boxes,
     color: 'sky',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'medicine_wise',
     inBillingReports: true
   },
@@ -1638,7 +1638,7 @@ export const REPORTS = [
     enabled: true,
     icon: AlertTriangle,
     color: 'rose',
-    formats: ['csv', 'xlsx'],
+    formats: ['pdf', 'csv', 'xlsx'],
     billingCategory: 'cancelled',
     inBillingReports: true
   },

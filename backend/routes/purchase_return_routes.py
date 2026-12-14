@@ -399,3 +399,17 @@ def export_xlsx():
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=Purchase_Returns_Export.xlsx"}
     )
+
+
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("supplier_returns", "export"), ("supplier_returns", "print"), ("reports", "export"), ("reports", "view")]))])
+def export_purchase_returns_pdf(dateFrom: str = "", dateTo: str = "", inline: bool = True):
+    """Export supplier returns report as enterprise PDF."""
+    from python_app.core.pdf_reports import generate_report_pdf
+    db = get_db()
+    pdf_bytes = generate_report_pdf(db, "supplier_return_report", start_date=dateFrom, end_date=dateTo)
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="Supplier_Returns_Report.pdf"'}
+    )

@@ -82,6 +82,16 @@ export default function PurchaseDetailModal({
     if (!purchase) return;
     const pid = purchase.id || purchase.purchaseInvoiceNumber;
     try {
+      await api.downloadFile(`/api/purchases/${pid}/pdf`, `purchase_${pid}.pdf`, false);
+    } catch (err) {
+      alert('Failed to download PDF: ' + err.message);
+    }
+  };
+
+  const handleOpenPdfInTab = async () => {
+    if (!purchase) return;
+    const pid = purchase.id || purchase.purchaseInvoiceNumber;
+    try {
       await api.downloadFile(`/api/purchases/${pid}/pdf`, `purchase_${pid}.pdf`, true);
     } catch (err) {
       alert('Failed to open PDF: ' + err.message);
@@ -457,6 +467,24 @@ export default function PurchaseDetailModal({
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={handleOpenPdfInTab}
+              className="px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl font-bold text-xs transition flex items-center gap-1.5"
+              title="Preview & Print Official GRN / Purchase Bill PDF"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print GRN PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDownloadPDF}
+              className="px-3 py-2 bg-teal-700 hover:bg-teal-600 text-white rounded-xl font-bold text-xs transition flex items-center gap-1.5"
+              title="Download Purchase Bill PDF"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download PDF</span>
+            </button>
             <button
               type="button"
               onClick={onClose}

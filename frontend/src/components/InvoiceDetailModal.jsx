@@ -18,7 +18,8 @@ import {
   Tag,
   DollarSign,
   ChevronRight,
-  ExternalLink
+  ExternalLink,
+  Eye
 } from 'lucide-react';
 import { api } from '../api';
 import { useModules } from '../context/ModuleContext';
@@ -292,6 +293,17 @@ export default function InvoiceDetailModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {hasPermission('billing', 'view') && (
+                <button
+                  type="button"
+                  onClick={() => handleOpenPdf(false)}
+                  className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-xs"
+                  title="Open A4 Tax Invoice PDF Directly"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Open PDF</span>
+                </button>
+              )}
               {hasPermission('billing', 'export') && (
                 <button
                   type="button"

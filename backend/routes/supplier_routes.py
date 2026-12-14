@@ -212,6 +212,30 @@ def get_supplier_statement_pdf(id: str):
     )
 
 
+@router.get("/{id}/payments/{payment_id}/pdf", dependencies=[Depends(require_any_module_access([("suppliers", "print"), ("suppliers", "export"), ("payments", "view"), ("payments", "print"), ("reports", "view")]))])
+def get_supplier_payment_receipt_pdf(id: str, payment_id: str, inline: bool = True):
+    """Download or print official Supplier Payment Voucher PDF."""
+    from python_app.core.pdf_documents import build_payment_receipt_pdf
+    db = get_db()
+    profile = SupplierManagementEngine.get_supplier_profile(db, id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    pay_rec = None
+    for p in profile.get("payments", []):
+        if p.get("id") == payment_id or p.get("_id") == payment_id or p.get("paymentId") == payment_id:
+            pay_rec = p
+            break
+    if not pay_rec:
+        raise HTTPException(status_code=404, detail=f"Supplier payment {payment_id} not found")
+    pdf_bytes = build_payment_receipt_pdf(db, pay_rec, party_type="supplier", party_info=profile["supplier"])
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="Supplier_Payment_{payment_id}.pdf"'}
+    )
+
+
 @router.post("")
 def create_supplier(req: SupplierCreateOrUpdateRequest, current_user: Dict[str, Any] = Depends(require_module_access("suppliers", "add"))):
     """Register a new supplier profile."""

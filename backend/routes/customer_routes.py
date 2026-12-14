@@ -442,6 +442,31 @@ def download_customer_statement(id: str):
         headers={"Content-Disposition": f'attachment; filename="customer_statement_{cid}.pdf"'}
     )
 
+
+@router.get("/{id}/payments/{payment_id}/pdf", dependencies=[Depends(require_any_module_access([("customers", "print"), ("customers", "export"), ("payments", "view"), ("payments", "print"), ("reports", "view")]))])
+def download_customer_payment_receipt_pdf(id: str, payment_id: str, inline: bool = True):
+    """Download or print official Customer Payment Receipt PDF."""
+    from python_app.core.pdf_documents import build_payment_receipt_pdf
+    db = get_db()
+    seed_default_customers_if_empty(db)
+    profile = CustomerManagementEngine.get_customer_profile(db, id)
+    if not profile:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+    pay_rec = None
+    for p in profile.get("paymentHistory", []):
+        if p.get("paymentId") == payment_id or p.get("id") == payment_id or p.get("_id") == payment_id:
+            pay_rec = p
+            break
+    if not pay_rec:
+        raise HTTPException(status_code=404, detail=f"Payment receipt {payment_id} not found.")
+    pdf_bytes = build_payment_receipt_pdf(db, pay_rec, party_type="customer", party_info=profile["customer"])
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="Payment_Receipt_{payment_id}.pdf"'}
+    )
+
 # ==================== Import Functionality ====================
 
 @router.post("/import/preview", dependencies=[Depends(require_module_access("customers", "import"))])

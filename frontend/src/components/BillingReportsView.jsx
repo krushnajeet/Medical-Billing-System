@@ -11,7 +11,9 @@ import {
   RefreshCw,
   Search,
   Filter,
-  CheckCircle2
+  CheckCircle2,
+  Printer,
+  Eye
 } from 'lucide-react';
 import { api } from '../api';
 import { posSound } from '../utils/sound';
@@ -88,6 +90,23 @@ export default function BillingReportsView() {
     }
   };
 
+  const handleExportPdf = async () => {
+    if (!canExport) {
+      posSound.playWarning();
+      alert('Access denied: Export permission required.');
+      return;
+    }
+    posSound.playClick();
+    try {
+      await api.downloadFile(
+        api.getBillingPdfExportUrl({ category, from_date: fromDate, to_date: toDate, inline: false }),
+        `billing_${category}_report.pdf`
+      );
+    } catch (err) {
+      alert('PDF export failed: ' + err.message);
+    }
+  };
+
   const summary = reportData?.summary || {};
   const rows = reportData?.rows || [];
 
@@ -106,15 +125,34 @@ export default function BillingReportsView() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              posSound.playClick();
+              api.openPdfDirect(api.getBillingPdfExportUrl({ category, from_date: fromDate, to_date: toDate }), `billing_${category}_report.pdf`).catch((err) => alert('PDF open failed: ' + err.message));
+            }}
+            className="px-3.5 py-2 bg-teal-700 hover:bg-teal-600 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            <span>Open / Print PDF</span>
+          </button>
           {canExport && (
             <>
+              <button
+                type="button"
+                onClick={handleExportPdf}
+                className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Download PDF</span>
+              </button>
               <button
                 type="button"
                 onClick={handleExportCsv}
                 className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
               >
                 <FileText className="w-3.5 h-3.5 text-teal-700" />
-                <span>Export CSV</span>
+                <span>CSV</span>
               </button>
               <button
                 type="button"
@@ -122,7 +160,7 @@ export default function BillingReportsView() {
                 className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-2xs"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-                <span>Export Excel</span>
+                <span>Excel</span>
               </button>
             </>
           )}

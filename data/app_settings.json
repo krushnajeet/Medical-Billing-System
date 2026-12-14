@@ -135,8 +135,8 @@
     "backupDirectory": "",
     "schedulerTaskName": "AarogyamMedicalBillingBackup",
     "schedulerRegistered": true,
-    "lastBackupAt": "2026-12-03T21:46:07.650023",
-    "lastBackupFile": "MedicalBilling_Backup_20261203_214607_manual.json",
+    "lastBackupAt": "2026-12-12T20:59:20.543932",
+    "lastBackupFile": "MedicalBilling_Backup_20261212_205920_manual.json",
     "lastBackupStatus": "success",
     "compressBackups": false,
     "excludeAttachments": false
@@ -155,5 +155,34 @@
     "animationsEnabled": true,
     "showWelcomeMessage": true
   },
-  "_savedAt": "2026-12-03T21:46:09.163823"
+  "pdf": {
+    "businessName": "",
+    "businessTagline": "",
+    "businessAddress": "",
+    "businessPhone": "",
+    "businessEmail": "",
+    "businessGstin": "",
+    "businessDrugLicense": "",
+    "registrationDetails": "",
+    "logoDataUrl": "",
+    "defaultPaperSize": "A4",
+    "defaultFontFamily": "NirmalaUI",
+    "accentColor": "#0F766E",
+    "showHeader": true,
+    "showFooter": true,
+    "showPageNumbers": true,
+    "showLogo": true,
+    "showGstin": true,
+    "showDrugLicense": true,
+    "dateFormat": "",
+    "currencySymbol": "",
+    "currencyFormat": "indian",
+    "headerText": "",
+    "footerText": "",
+    "authorizedSignatoryLabel": "Authorised Pharmacist / Signatory",
+    "authorizedSignatoryName": "",
+    "showSignatureBlock": true,
+    "termsAndConditions": ""
+  },
+  "_savedAt": "2026-12-12T20:59:25.198047"
 }

@@ -515,6 +515,7 @@ export default function SupplierProfileModal({
                               <th className="py-2.5 px-3 text-right">Amount (₹)</th>
                               <th className="py-2.5 px-3 text-right">Balance After</th>
                               <th className="py-2.5 px-3">Notes</th>
+                              <th className="py-2.5 px-3 text-center">Voucher</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
@@ -524,9 +525,21 @@ export default function SupplierProfileModal({
                                 <td className="py-2.5 px-3 text-slate-600">{pay.paymentDate || pay.createdAt?.split('T')[0] || '—'}</td>
                                 <td className="py-2.5 px-3 font-semibold text-slate-800">{pay.paymentMode || 'BANK_TRANSFER'}</td>
                                 <td className="py-2.5 px-3 font-mono text-slate-600">{pay.referenceNumber || '—'}</td>
-                                <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-700">₹{float(pay.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
-                                <td className="py-2.5 px-3 text-right font-mono text-slate-700">₹{float(pay.newBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                                <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-700">₹{Number(pay.amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                                <td className="py-2.5 px-3 text-right font-mono text-slate-700">₹{Number(pay.newBalance || pay.balanceAfterPayment || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
                                 <td className="py-2.5 px-3 text-slate-500 text-[11px]">{pay.notes || '—'}</td>
+                                <td className="py-2.5 px-3 text-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const pid = pay.id || pay._id || pay.paymentId;
+                                      api.downloadFile(api.getSupplierPaymentPdfUrl(supplierId, pid), `supplier_payment_${pid}.pdf`, true).catch((err) => alert('Voucher PDF failed: ' + err.message));
+                                    }}
+                                    className="px-2.5 py-1 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg text-[11px] font-bold"
+                                  >
+                                    Receipt PDF
+                                  </button>
+                                </td>
                               </tr>
                             ))}
                           </tbody>

@@ -129,7 +129,57 @@ async function request(endpoint, options = {}) {
   return execFetch();
 }
 
+async function openPdfDirect(endpoint, fallbackFilename = 'document.pdf') {
+  const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
+  const headers = {};
+  const token = getToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+
+  // Open target tab synchronously on click so browser never blocks or delays after fetch
+  const pdfTab = window.open('', '_blank');
+  if (pdfTab && pdfTab.document) {
+    try {
+      pdfTab.document.title = 'Loading PDF...';
+      pdfTab.document.body.innerHTML = '<div style="font-family:system-ui,sans-serif;padding:24px;color:#334155;font-size:14px;">Opening PDF...</div>';
+    } catch {}
+  }
+
+  try {
+    const response = await fetch(url, { headers });
+    if (!response.ok) {
+      let errMessage = response.statusText || 'Failed to load PDF';
+      try {
+        const errData = await response.json();
+        errMessage = errData.detail || errData.error || errData.message || errMessage;
+      } catch {}
+      throw new Error(errMessage);
+    }
+
+    const blob = await response.blob();
+    const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+    const blobUrl = URL.createObjectURL(pdfBlob);
+
+    if (pdfTab && !pdfTab.closed) {
+      pdfTab.location.replace(blobUrl);
+    } else {
+      window.open(blobUrl, '_blank');
+    }
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 120000);
+    return blobUrl;
+  } catch (err) {
+    if (pdfTab && !pdfTab.closed) {
+      try { pdfTab.close(); } catch {}
+    }
+    throw err;
+  }
+}
+
 async function downloadFile(endpoint, fallbackFilename = 'export', openInNewTab = false) {
+  if (openInNewTab) {
+    return openPdfDirect(endpoint, fallbackFilename);
+  }
   const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
   const headers = {};
   const token = getToken();
@@ -150,12 +200,6 @@ async function downloadFile(endpoint, fallbackFilename = 'export', openInNewTab 
   const blob = await response.blob();
   const blobUrl = URL.createObjectURL(blob);
 
-  if (openInNewTab) {
-    window.open(blobUrl, '_blank');
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
-    return;
-  }
-
   let filename = fallbackFilename;
   const cd = response.headers.get('content-disposition');
   if (cd) {
@@ -175,6 +219,7 @@ async function downloadFile(endpoint, fallbackFilename = 'export', openInNewTab 
 export const api = {
   request,
   downloadFile,
+  openPdfDirect,
   // Auth
   login: (username, password) => request('/api/auth/login', {
     method: 'POST',
@@ -246,6 +291,16 @@ export const api = {
   revertSale: (id, reason) => request(`/api/sales/${id}/revert`, { method: 'POST', body: JSON.stringify({ reason }) }),
   getSalePdfUrl: (id, duplicate = false) => `/api/sales/${id}/pdf${duplicate ? '?duplicate=true' : ''}`,
   getSaleThermalPdfUrl: (id, duplicate = false) => `/api/sales/${id}/thermal-pdf${duplicate ? '?duplicate=true' : ''}`,
+  getSalePaymentPdfUrl: (saleId, paymentId) => `/api/sales/${saleId}/payments/${paymentId}/pdf`,
+  getPurchasePdfUrl: (id) => `/api/purchases/${id}/pdf`,
+  getCustomerPaymentPdfUrl: (customerId, paymentId) => `/api/customers/${customerId}/payments/${paymentId}/pdf`,
+  getSupplierPaymentPdfUrl: (supplierId, paymentId) => `/api/suppliers/${supplierId}/payments/${paymentId}/pdf`,
+  getPaymentReceiptPdfUrl: (paymentId) => `/api/reports/payment-receipt/${encodeURIComponent(paymentId)}/pdf`,
+  getReportPdfUrl: (reportId, params = {}) => {
+    const qs = new URLSearchParams({ reportId, ...params }).toString();
+    return `/api/reports/export/pdf?${qs}`;
+  },
+  getSamplePdfPreviewUrl: () => '/api/reports/sample/pdf',
   getBillingReports: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return request(`/api/sales/reports/summary${qs ? `?${qs}` : ''}`);
@@ -257,6 +312,10 @@ export const api = {
   getBillingXlsxExportUrl: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
     return `/api/sales/export/xlsx${qs ? `?${qs}` : ''}`;
+  },
+  getBillingPdfExportUrl: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return `/api/sales/reports/pdf${qs ? `?${qs}` : ''}`;
   },
 
   // Inventory

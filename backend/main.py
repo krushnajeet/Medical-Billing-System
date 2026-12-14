@@ -108,6 +108,12 @@ def on_startup():
     except Exception as e:
         logger.error(f"Failed to seed form builder: {e}")
     try:
+        import threading
+        from python_app.core.pdf_design_system import warm_pdf_engine
+        threading.Thread(target=warm_pdf_engine, daemon=True).start()
+    except Exception as e:
+        logger.error(f"Failed to warm PDF engine: {e}")
+    try:
         start_in_process_scheduler()
     except Exception as e:
         logger.error(f"Failed to start backup scheduler daemon: {e}")

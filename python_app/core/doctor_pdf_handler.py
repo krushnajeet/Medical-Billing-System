@@ -204,129 +204,74 @@ def generate_doctor_directory_pdf(
     doctors: List[Dict[str, Any]],
     report_filter: str = "All Doctors"
 ) -> bytes:
-    """
-    Generates a professional hospital directory summary PDF report.
-    """
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=36,
-        rightMargin=36,
-        topMargin=46,
-        bottomMargin=46
+    """Generates a unified enterprise Doctor Directory PDF report."""
+    from python_app.core.pdf_design_system import (
+        PALETTE, build_report_pdf, format_currency, get_pdf_config, pdf_text, build_styles,
     )
+    cfg = get_pdf_config()
+    styles = build_styles(cfg, accent_color=PALETTE["primary"])
 
-    styles = build_pdf_styles()
-    story = []
+    active_count = sum(
+        1 for d in doctors
+        if (d.get('availabilityStatus') or d.get('availability_status') or '') in ('Available', 'Active', 'AVAILABLE', 'ACTIVE')
+    )
+    total_fee_avg = sum(float(d.get('generalFee') or d.get('consultation_fee') or 0) for d in doctors) / max(1, len(doctors))
 
-    # 1. Hospital Header Block
-    header_data = [
-        [
-            Paragraph("<b>AAROGYAM HOSPITAL &amp; MEDICAL CENTER</b><br/><font color='#64748B' size='8'>Clinical Excellence • Healthcare Accreditation Standards</font>", styles['title']),
-            Paragraph(f"<b>REPORT:</b> DOCTOR DIRECTORY<br/><b>Filter:</b> {report_filter}<br/><b>Total Doctors:</b> {len(doctors)}<br/><b>Generated:</b> {datetime.now().strftime('%d-%b-%Y %I:%M %p')}", styles['meta'])
-        ]
-    ]
-    header_table = Table(header_data, colWidths=[330, 193])
-    header_table.setStyle(TableStyle([
-        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-        ('LEFTPADDING', (0, 0), (-1, -1), 0),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 8),
-    ]))
-    story.append(header_table)
-
-    story.append(HRFlowable(width="100%", thickness=1.5, color=PRIMARY, spaceBefore=4, spaceAfter=10))
-
-    # 2. Doctors Table
-    # Widths sum to 523 pt (A4 width = 595.27 - 72 = 523.27)
-    # Col 1: ID (55), Col 2: Doctor Name (110), Col 3: Specialization (95), Col 4: Department (85), Col 5: Mobile (65), Col 6: Fee (55), Col 7: Status (58)
-    col_widths = [55, 110, 95, 85, 65, 55, 58]
-
-    table_data = [
-        [
-            Paragraph("Doctor ID", styles['th']),
-            Paragraph("Doctor Name", styles['th']),
-            Paragraph("Specialization", styles['th']),
-            Paragraph("Department", styles['th']),
-            Paragraph("Mobile", styles['th']),
-            Paragraph("Fee (INR)", styles['th']),
-            Paragraph("Status", styles['th']),
-        ]
-    ]
-
+    rows = []
     for d in doctors:
         d_id = d.get('doctorId') or d.get('doctor_id') or ''
         name = d.get('name') or f"Dr. {d.get('firstName', '')} {d.get('lastName', '')}".strip()
+        qual = d.get('qualification') or ''
+        name_cell = [Paragraph(f"<b>{pdf_text(name)}</b>", styles['td_b'])]
+        if qual:
+            name_cell.append(Paragraph(pdf_text(qual), styles['td_sub']))
         spec = d.get('specialization') or 'General Physician'
         dept = d.get('department') or 'General Medicine'
         mob = d.get('mobile') or d.get('mobile_number') or d.get('phone') or '—'
         fee_val = d.get('generalFee') or d.get('consultation_fee') or 500
-        fee_str = format_currency(fee_val).replace("Rs. ", "Rs.")
         status = d.get('availabilityStatus') or d.get('availability_status') or 'Available'
-
-        table_data.append([
-            Paragraph(f"<b>{d_id}</b>", styles['td_bold']),
-            Paragraph(f"<b>{name}</b><br/><font color='#64748B' size='6.5'>{d.get('qualification') or ''}</font>", styles['td']),
-            Paragraph(spec, styles['td']),
-            Paragraph(dept, styles['td']),
-            Paragraph(mob, styles['td']),
-            Paragraph(fee_str, styles['td_right']),
-            Paragraph(status, styles['status']),
+        rows.append([
+            str(d_id),
+            name_cell,
+            spec,
+            dept,
+            mob,
+            format_currency(fee_val, cfg),
+            status,
         ])
 
-    table = Table(table_data, colWidths=col_widths, repeatRows=1)
-    
-    # Alternating row background styles
-    t_style = [
-        ('BACKGROUND', (0, 0), (-1, 0), PRIMARY),
-        ('ALIGN', (0, 0), (-1, 0), 'LEFT'),
-        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('TOPPADDING', (0, 0), (-1, -1), 4),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ('LEFTPADDING', (0, 0), (-1, -1), 4),
-        ('RIGHTPADDING', (0, 0), (-1, -1), 4),
-        ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-    ]
+    return build_report_pdf(
+        report_title="CLINICAL STAFF & DOCTOR DIRECTORY",
+        report_subtitle="Medical Practitioner Registry",
+        headers=["Doctor ID", "Doctor Name", "Specialization", "Department", "Mobile", "OPD Fee", "Status"],
+        rows=rows,
+        col_weights=[58, 120, 95, 85, 72, 60, 60],
+        alignments=["L", "L", "L", "L", "L", "R", "C"],
+        kpis=[
+            ("Total Doctors", str(len(doctors))),
+            ("Available Now", str(active_count)),
+            ("Avg OPD Fee", format_currency(total_fee_avg, cfg)),
+        ],
+        filter_summary=report_filter,
+        accent_color=PALETTE["primary"],
+        landscape_mode=False,
+    )
 
-    for i in range(1, len(table_data)):
-        if i % 2 == 0:
-            t_style.append(('BACKGROUND', (0, i), (-1, i), BG_LIGHT))
-
-    table.setStyle(TableStyle(t_style))
-    story.append(table)
-
-    story.append(Spacer(1, 15))
-
-    # Summary Statistics Box
-    active_count = sum(1 for d in doctors if (d.get('availabilityStatus') or d.get('availability_status') or '') in ('Available', 'Active'))
-    total_fee_avg = sum(float(d.get('generalFee') or d.get('consultation_fee') or 0) for d in doctors) / max(1, len(doctors))
-
-    summary_text = f"<b>Registry Summary:</b> {len(doctors)} Total Registered Doctors | {active_count} Currently Available | Average OPD Consultation Fee: {format_currency(total_fee_avg)}"
-    story.append(Paragraph(summary_text, styles['subtitle']))
-
-    doc.build(story, canvasmaker=NumberedCanvas)
-    return buffer.getvalue()
 
 def generate_doctor_detailed_pdf(
     doctors: List[Dict[str, Any]]
 ) -> bytes:
-    """
-    Generates an in-depth clinical dossier report for doctors (single or multi-page).
-    Includes personal profile, qualification certificates, OPD schedule, and fees.
-    """
-    buffer = io.BytesIO()
-    doc = SimpleDocTemplate(
-        buffer,
-        pagesize=A4,
-        leftMargin=36,
-        rightMargin=36,
-        topMargin=46,
-        bottomMargin=46
+    """Generates an in-depth clinical dossier PDF for doctors via centralized PDF system."""
+    from python_app.core.pdf_design_system import (
+        PALETTE, build_document_header, build_styles, build_two_column_info_box,
+        build_data_table, create_doc_template, format_currency, get_pdf_config,
+        make_canvas_factory, pdf_text, scale_col_widths,
     )
-
-    styles = build_pdf_styles()
-    story = []
+    cfg = get_pdf_config()
+    styles = build_styles(cfg, accent_color=PALETTE["navy"])
+    buffer = io.BytesIO()
+    doc, avail_w = create_doc_template(buffer, cfg, is_landscape=False, title="Clinical Doctor Dossiers")
+    story: List[Any] = []
 
     for idx, d in enumerate(doctors):
         if idx > 0:
@@ -337,163 +282,87 @@ def generate_doctor_detailed_pdf(
         spec = d.get('specialization') or 'General Physician'
         dept = d.get('department') or 'General Medicine'
 
-        # Doctor Dossier Header
-        header_data = [
-            [
-                Paragraph(f"<b>AAROGYAM CLINICAL SERVICES</b><br/><font color='#1E3A8A' size='14'><b>{name}</b></font><br/><font color='#64748B' size='9'>{spec} • {dept}</font>", styles['title']),
-                Paragraph(f"<b>DOCTOR DOSSIER</b><br/><b>Doctor ID:</b> {d_id}<br/><b>Reg No:</b> {d.get('registrationNumber') or d.get('registration_number') or '—'}<br/><b>Status:</b> {d.get('availabilityStatus') or d.get('availability_status') or 'Available'}", styles['meta'])
-            ]
-        ]
-        h_table = Table(header_data, colWidths=[340, 183])
-        h_table.setStyle(TableStyle([
-            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
-            ('LEFTPADDING', (0, 0), (-1, -1), 0),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
-        ]))
-        story.append(h_table)
-        story.append(HRFlowable(width="100%", thickness=1.5, color=PRIMARY, spaceBefore=4, spaceAfter=12))
+        story.extend(
+            build_document_header(
+                cfg, styles, avail_w,
+                doc_type="CLINICAL DOCTOR DOSSIER",
+                doc_number=str(d_id),
+                meta_lines=[
+                    f"<b>Practitioner:</b> {pdf_text(name)}",
+                    f"<b>Specialization:</b> {pdf_text(spec)} | {pdf_text(dept)}",
+                    f"<b>Status:</b> {pdf_text(d.get('availabilityStatus') or d.get('availability_status') or 'Available')}",
+                ],
+                accent_color=PALETTE["navy"],
+            )
+        )
 
-        # Section 1: Personal & Registration Information
-        story.append(Paragraph("1. Personal &amp; Medical Registration Details", styles['section']))
-        p_data = [
-            [
-                Paragraph("<b>Gender:</b>", styles['td_bold']), Paragraph(str(d.get('gender') or 'Male'), styles['td']),
-                Paragraph("<b>Date of Birth:</b>", styles['td_bold']), Paragraph(str(d.get('dob') or d.get('date_of_birth') or '—'), styles['td']),
-                Paragraph("<b>Blood Group:</b>", styles['td_bold']), Paragraph(str(d.get('bloodGroup') or d.get('blood_group') or '—'), styles['td'])
-            ],
-            [
-                Paragraph("<b>Mobile:</b>", styles['td_bold']), Paragraph(str(d.get('mobile') or d.get('mobile_number') or '—'), styles['td']),
-                Paragraph("<b>Alternate Mobile:</b>", styles['td_bold']), Paragraph(str(d.get('alternateMobile') or d.get('alternate_mobile') or '—'), styles['td']),
-                Paragraph("<b>Email:</b>", styles['td_bold']), Paragraph(str(d.get('email') or '—'), styles['td'])
-            ],
-            [
-                Paragraph("<b>Registration No:</b>", styles['td_bold']), Paragraph(str(d.get('registrationNumber') or d.get('registration_number') or '—'), styles['td']),
-                Paragraph("<b>Medical Council:</b>", styles['td_bold']), Paragraph(str(d.get('medicalCouncil') or d.get('medical_council') or '—'), styles['td']),
-                Paragraph("<b>State:</b>", styles['td_bold']), Paragraph(str(d.get('registrationState') or d.get('registration_state') or 'Maharashtra'), styles['td'])
-            ]
-        ]
-        p_table = Table(p_data, colWidths=[80, 94, 80, 94, 80, 95])
-        p_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), BG_LIGHT),
-            ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        story.append(p_table)
-        story.append(Spacer(1, 10))
-
-        # Section 2: Clinical Qualifications & Placement
-        story.append(Paragraph("2. Clinical Qualifications &amp; Institutional Placement", styles['section']))
         quals = d.get('qualifications') or [d.get('qualification') or 'MBBS']
-        if isinstance(quals, list): quals_str = ", ".join(str(q) for q in quals)
-        else: quals_str = str(quals)
-
-        c_data = [
-            [
-                Paragraph("<b>Qualifications:</b>", styles['td_bold']),
-                Paragraph(quals_str, styles['td']),
-                Paragraph("<b>Experience:</b>", styles['td_bold']),
-                Paragraph(f"{d.get('experienceYears') or d.get('experience_years') or 0} Years", styles['td'])
-            ],
-            [
-                Paragraph("<b>Designation:</b>", styles['td_bold']),
-                Paragraph(str(d.get('designation') or 'Consultant'), styles['td']),
-                Paragraph("<b>Department:</b>", styles['td_bold']),
-                Paragraph(dept, styles['td'])
-            ],
-            [
-                Paragraph("<b>Hospital / Clinic:</b>", styles['td_bold']),
-                Paragraph(str(d.get('clinicHospitalName') or d.get('hospital_name') or 'Aarogyam Central Hospital'), styles['td']),
-                Paragraph("<b>Branch &amp; Room:</b>", styles['td_bold']),
-                Paragraph(f"{d.get('branch') or 'Main'} • Room {d.get('roomNumber') or d.get('room_number') or 'OPD-1'}", styles['td'])
-            ]
-        ]
-        c_table = Table(c_data, colWidths=[100, 161, 100, 162])
-        c_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), BG_LIGHT),
-            ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        story.append(c_table)
+        quals_str = ", ".join(str(q) for q in quals) if isinstance(quals, list) else str(quals)
+        story.append(
+            build_two_column_info_box(
+                "Personal & Registration Details",
+                [
+                    ("Gender / DOB", f"{d.get('gender') or '—'} | {d.get('dob') or d.get('date_of_birth') or '—'}"),
+                    ("Mobile", d.get('mobile') or d.get('mobile_number') or '—'),
+                    ("Email", d.get('email') or '—'),
+                    ("Registration #", d.get('registrationNumber') or d.get('registration_number') or '—'),
+                    ("Medical Council", d.get('medicalCouncil') or d.get('medical_council') or '—'),
+                ],
+                "Qualifications & Placement",
+                [
+                    ("Qualifications", quals_str),
+                    ("Experience", f"{d.get('experienceYears') or d.get('experience_years') or 0} Years"),
+                    ("Designation", d.get('designation') or 'Consultant'),
+                    ("Department", dept),
+                    ("Hospital / Branch", f"{d.get('clinicHospitalName') or d.get('hospital_name') or cfg['businessName']} ({d.get('branch') or 'Main'})"),
+                ],
+                styles,
+                avail_w,
+                tint_bg=PALETTE["tint_blue"],
+            )
+        )
         story.append(Spacer(1, 10))
 
-        # Section 3: Consultation Fees
-        story.append(Paragraph("3. Consultation Fee Schedule (INR)", styles['section']))
-        fee_data = [
-            [
-                Paragraph("General OPD", styles['th']),
-                Paragraph("Follow-up OPD", styles['th']),
-                Paragraph("Emergency", styles['th']),
-                Paragraph("Video Consult", styles['th']),
-                Paragraph("Slot Duration", styles['th']),
-                Paragraph("Validity Period", styles['th'])
-            ],
-            [
-                Paragraph(format_currency(d.get('generalFee') or d.get('consultation_fee') or 500), styles['td_center']),
-                Paragraph(format_currency(d.get('followUpFee') or d.get('follow_up_fee') or 300), styles['td_center']),
-                Paragraph(format_currency(d.get('emergencyFee') or d.get('emergency_fee') or 1000), styles['td_center']),
-                Paragraph(format_currency(d.get('videoFee') or d.get('video_consultation_fee') or 400), styles['td_center']),
-                Paragraph(f"{d.get('durationMinutes') or d.get('consultation_duration') or 15} Mins", styles['td_center']),
-                Paragraph(f"{d.get('followUpValidityDays') or d.get('follow_up_validity_days') or 7} Days", styles['td_center'])
-            ]
-        ]
-        fee_table = Table(fee_data, colWidths=[87, 87, 87, 87, 87, 88])
-        fee_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), ACCENT),
-            ('BACKGROUND', (0, 1), (-1, 1), colors.white),
-            ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-            ('TOPPADDING', (0, 0), (-1, -1), 5),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-        ]))
-        story.append(fee_table)
+        story.append(Paragraph("<b>Consultation Fee Schedule</b>", styles["section_title"]))
+        story.append(
+            build_data_table(
+                headers=["General OPD", "Follow-up", "Emergency", "Video Consult", "Slot Duration", "Validity"],
+                rows=[[
+                    format_currency(d.get('generalFee') or d.get('consultation_fee') or 500, cfg),
+                    format_currency(d.get('followUpFee') or d.get('follow_up_fee') or 300, cfg),
+                    format_currency(d.get('emergencyFee') or d.get('emergency_fee') or 1000, cfg),
+                    format_currency(d.get('videoFee') or d.get('video_consultation_fee') or 400, cfg),
+                    f"{d.get('durationMinutes') or d.get('consultation_duration') or 15} Mins",
+                    f"{d.get('followUpValidityDays') or d.get('follow_up_validity_days') or 7} Days",
+                ]],
+                col_widths=scale_col_widths([1, 1, 1, 1, 1, 1], avail_w),
+                styles=styles,
+                accent_color=PALETTE["navy"],
+                alignments=["C", "C", "C", "C", "C", "C"],
+            )
+        )
         story.append(Spacer(1, 10))
 
-        # Section 4: Weekly OPD Working Timings
-        story.append(Paragraph("4. Weekly OPD Schedule &amp; Timings", styles['section']))
         days = d.get('working_days') or d.get('workingDays') or ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-        if isinstance(days, str): days = [x.strip() for x in days.split(';') if x.strip()]
+        if isinstance(days, str):
+            days = [x.strip() for x in days.split(';') if x.strip()]
         days_str = ", ".join(days)
+        m_shift = f"{d.get('morningStart') or d.get('morning_start') or '09:00'} - {d.get('morningEnd') or d.get('morning_end') or '13:00'}"
+        e_shift = f"{d.get('eveningStart') or d.get('evening_start') or '17:00'} - {d.get('eveningEnd') or d.get('evening_end') or '20:30'}"
+        addr = ", ".join(filter(None, [d.get('addressLine1') or d.get('address'), d.get('city'), d.get('state'), d.get('pincode')])) or "—"
 
-        m_start = d.get('morningStart') or d.get('morning_start') or '09:00'
-        m_end = d.get('morningEnd') or d.get('morning_end') or '13:00'
-        e_start = d.get('eveningStart') or d.get('evening_start') or '17:00'
-        e_end = d.get('eveningEnd') or d.get('evening_end') or '20:30'
+        story.append(Paragraph("<b>OPD Schedule &amp; Clinic Location</b>", styles["section_title"]))
+        story.append(
+            build_data_table(
+                headers=["Working Days", "Morning Shift", "Evening Shift", "Address"],
+                rows=[[days_str, m_shift, e_shift, addr]],
+                col_widths=scale_col_widths([2, 1.1, 1.1, 2.2], avail_w),
+                styles=styles,
+                accent_color=PALETTE["primary"],
+                alignments=["L", "C", "C", "L"],
+            )
+        )
 
-        time_data = [
-            [Paragraph("<b>Working Days:</b>", styles['td_bold']), Paragraph(days_str, styles['td'])],
-            [Paragraph("<b>Morning Shift:</b>", styles['td_bold']), Paragraph(f"{m_start} to {m_end}", styles['td'])],
-            [Paragraph("<b>Evening Shift:</b>", styles['td_bold']), Paragraph(f"{e_start} to {e_end}", styles['td'])]
-        ]
-        time_table = Table(time_data, colWidths=[110, 413])
-        time_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), BG_LIGHT),
-            ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        story.append(time_table)
-        story.append(Spacer(1, 10))
-
-        # Section 5: Clinic Address
-        story.append(Paragraph("5. Address &amp; Contact Location", styles['section']))
-        addr = d.get('addressLine1') or d.get('address') or ''
-        city = d.get('city') or 'Pune'
-        dist = d.get('district') or 'Pune'
-        state = d.get('state') or 'Maharashtra'
-        pin = d.get('pincode') or ''
-        full_addr = f"{addr}, {city}, {dist}, {state} - {pin}, India".strip(", -")
-
-        addr_data = [[Paragraph("<b>Primary Address:</b>", styles['td_bold']), Paragraph(full_addr, styles['td'])]]
-        addr_table = Table(addr_data, colWidths=[110, 413])
-        addr_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), BG_LIGHT),
-            ('GRID', (0, 0), (-1, -1), 0.5, BORDER_COLOR),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        story.append(addr_table)
-
-    doc.build(story, canvasmaker=NumberedCanvas)
+    doc.build(story, canvasmaker=make_canvas_factory(cfg, doc_title="Clinical Doctor Dossiers", doc_ref=f"{len(doctors)} Doctors"))
+    buffer.seek(0)
     return buffer.getvalue()

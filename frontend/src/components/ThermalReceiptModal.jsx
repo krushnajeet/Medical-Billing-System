@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Printer, Download, X, CheckCircle2, QrCode, RotateCcw, Layers, AlertCircle } from 'lucide-react';
+import { Printer, Download, X, CheckCircle2, QrCode, RotateCcw, Layers, AlertCircle, FileText, Eye } from 'lucide-react';
 import { api } from '../api';
 import { WINDOW_IDS, getWindowTitle } from '../config/mmenu';
 import { generateQRCodeSVG } from '../utils/qr';
@@ -10,6 +10,7 @@ import PartialBillReturnModal from './PartialBillReturnModal';
 export default function ThermalReceiptModal({ sale, onClose, onInitiateReturn }) {
   const [paperWidth, setPaperWidth] = useState('80mm'); // 80mm or 58mm
   const [storeSettings, setStoreSettings] = useState(null);
+  const [appSettings, setAppSettings] = useState(null);
   const [returnState, setReturnState] = useState(null);
   const [activeLocalModal, setActiveLocalModal] = useState(null);
 
@@ -18,10 +19,12 @@ export default function ThermalReceiptModal({ sale, onClose, onInitiateReturn })
   useEffect(() => {
     async function loadSettings() {
       try {
-        const res = await api.getSettings();
-        if (res.success && res.settings) {
-          setStoreSettings(res.settings);
-        }
+        const [res, appRes] = await Promise.all([
+          api.getSettings().catch(() => ({})),
+          api.getAppSettings().catch(() => ({}))
+        ]);
+        if (res.success && res.settings) setStoreSettings(res.settings);
+        if (appRes.success && appRes.settings) setAppSettings(appRes.settings);
       } catch (err) {
         console.error('Failed to load store settings for receipt:', err);
       }
@@ -56,13 +59,16 @@ export default function ThermalReceiptModal({ sale, onClose, onInitiateReturn })
 
   if (!sale) return null;
 
-  const storeName = storeSettings?.storeName || 'AAROGYAM PHARMACY & CLINIC';
-  const tagline = storeSettings?.tagline || 'Retail Pharmacy & Surgical Care';
-  const address = storeSettings?.address || 'Shop #4, Galaxy Complex, Station Road';
-  const phone = storeSettings?.phone || '+91 98765 43210';
-  const gstin = storeSettings?.gstin || '27AAAAA0000A1Z5';
-  const dlNumber = storeSettings?.drugLicense || 'MH-MZ4-142857 / 142858';
-  const upiVpa = storeSettings?.upiVpa || 'aarogyam@upi';
+  const gen = appSettings?.general || {};
+  const bil = appSettings?.billing || {};
+  const pdfCfg = appSettings?.pdf || {};
+  const storeName = pdfCfg.businessName || gen.shopName || storeSettings?.shopName || storeSettings?.storeName || 'AAROGYAM PHARMACY & CLINIC';
+  const tagline = pdfCfg.businessTagline || gen.shopTagline || storeSettings?.tagline || 'Retail Pharmacy & Surgical Care';
+  const address = pdfCfg.businessAddress || gen.shopAddress || storeSettings?.shopAddress || storeSettings?.address || 'Shop #4, Galaxy Complex, Station Road';
+  const phone = pdfCfg.businessPhone || gen.shopPhone || storeSettings?.shopPhone || storeSettings?.phone || '+91 98765 43210';
+  const gstin = pdfCfg.businessGstin || gen.shopGstin || storeSettings?.shopGstin || storeSettings?.gstin || '27AAAAA0000A1Z5';
+  const dlNumber = pdfCfg.businessDrugLicense || gen.shopDrugLicense || storeSettings?.shopDrugLicense || storeSettings?.drugLicense || 'MH-MZ4-142857 / 142858';
+  const upiVpa = bil.upiVpa || storeSettings?.upiVpa || 'aarogyam@upi';
 
   const items = sale.items || [];
   const subtotal = Number(sale.subtotal || 0);
@@ -348,22 +354,46 @@ export default function ThermalReceiptModal({ sale, onClose, onInitiateReturn })
           </div>
 
           {/* Footer Actions (No-Print) */}
-          <div className="shrink-0 p-4 bg-white border-t border-slate-200 flex items-center justify-between no-print gap-3">
+          <div className="shrink-0 p-3.5 bg-white border-t border-slate-200 flex flex-wrap items-center justify-between no-print gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
+              className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl transition"
             >
               Close
             </button>
 
             <button
               type="button"
+              onClick={() => api.openPdfDirect(api.getSalePdfUrl(invoiceNumber, false), `Tax_Invoice_${invoiceNumber}.pdf`).catch((err) => alert('PDF open failed: ' + err.message))}
+              className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-sm"
+              title="Open Official A4 Tax Invoice PDF"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>A4 Bill PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const w = paperWidth === '58mm' ? 58 : 80;
+                const url = `${api.getSaleThermalPdfUrl(invoiceNumber, false)}?width=${w}`;
+                api.openPdfDirect(url, `Thermal_${paperWidth}_${invoiceNumber}.pdf`).catch((err) => alert('Thermal PDF failed: ' + err.message));
+              }}
+              className="px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs rounded-xl transition flex items-center gap-1.5 shadow-sm"
+              title="Open Thermal PDF"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{paperWidth} PDF</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handlePrint}
-              className="flex-1 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition shadow-md shadow-emerald-600/20 flex items-center justify-center gap-2"
+              className="flex-1 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl transition shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5"
             >
               <Printer className="w-4 h-4" />
-              <span>Print Receipt</span>
+              <span>Print Slip</span>
             </button>
           </div>
         </div>

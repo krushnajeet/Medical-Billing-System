@@ -497,6 +497,7 @@ export default function CustomerProfileModal({
                               <th className="p-3">Ref / UTR</th>
                               <th className="p-3 text-right">Amount Paid</th>
                               <th className="p-3 text-right">Balance After</th>
+                              <th className="p-3 text-center">Receipt</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 font-mono">
@@ -508,6 +509,19 @@ export default function CustomerProfileModal({
                                 <td className="p-3 text-slate-500">{p.referenceNumber || '—'}</td>
                                 <td className="p-3 text-right font-extrabold text-emerald-700">₹{Number(p.amount || 0).toFixed(2)}</td>
                                 <td className="p-3 text-right font-extrabold text-slate-900">₹{Number(p.balanceAfterPayment || 0).toFixed(2)}</td>
+                                <td className="p-3 text-center font-sans">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const cid = customer.customerId || customer.id;
+                                      const pid = p.paymentId || p.id;
+                                      api.downloadFile(api.getCustomerPaymentPdfUrl(cid, pid), `receipt_${pid}.pdf`, true).catch((err) => alert('Receipt PDF failed: ' + err.message));
+                                    }}
+                                    className="px-2.5 py-1 bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 rounded-lg text-[11px] font-bold"
+                                  >
+                                    Receipt PDF
+                                  </button>
+                                </td>
                               </tr>
                             ))}
                           </tbody>

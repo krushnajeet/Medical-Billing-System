@@ -838,124 +838,62 @@ class SupplierManagementEngine:
         return out.getvalue()
 
     @staticmethod
+    @staticmethod
     def export_pdf(
         suppliers: Any,
         report_title: str = "OFFICIAL SUPPLIER & DISTRIBUTOR DIRECTORY"
     ) -> bytes:
-        """Export suppliers to formal landscape ReportLab PDF."""
+        """Export suppliers to unified enterprise ReportLab PDF."""
+        from python_app.core.pdf_design_system import PALETTE, build_report_pdf, format_currency, get_pdf_config
+        db = None
         if hasattr(suppliers, '_data'):
+            db = suppliers
             from backend.database_adapter import supplier_to_dict
             raw = suppliers._data.get('tables', {}).get('suppliers', [])
             suppliers = [supplier_to_dict(Supplier.from_dict(s)) for s in raw]
 
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=landscape(A4),
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=36
-        )
-
-        styles = getSampleStyleSheet()
-        normal_style = ParagraphStyle(
-            name="Normal8",
-            parent=styles["Normal"],
-            fontName="Helvetica",
-            fontSize=8,
-            leading=10
-        )
-        bold_header_style = ParagraphStyle(
-            name="HeaderWhite",
-            parent=styles["Normal"],
-            fontName="Helvetica-Bold",
-            fontSize=8,
-            leading=10,
-            textColor=colors.white
-        )
-
-        story = []
-
-        # Title Banner
-        title_para = Paragraph(f"<b><font size=14 color='#1e3a8a'>{report_title}</font></b>", styles["Normal"])
-        meta_para = Paragraph(f"<font size=8 color='#64748b'>Generated on {datetime.now().strftime('%d-%b-%Y %I:%M %p')} • Aarogyam ERP Vendor Management</font>", styles["Normal"])
-        story.append(title_para)
-        story.append(meta_para)
-        story.append(Spacer(1, 12))
-
-        # KPI Metrics Table
+        cfg = get_pdf_config(db)
         total_count = len(suppliers)
         active_count = sum(1 for s in suppliers if str(s.get('status', '')).upper() == 'ACTIVE')
-        total_due = sum(float(s.get('outstandingBalance') or 0.0) for s in suppliers)
-        total_pur = sum(float(s.get('totalPurchases') or 0.0) for s in suppliers)
+        total_due = sum(parse_money(s.get('outstandingBalance')) for s in suppliers)
+        total_pur = sum(parse_money(s.get('totalPurchases')) for s in suppliers)
 
-        kpi_data = [
-            [
-                Paragraph(f"<b>Total Suppliers:</b> {total_count}", normal_style),
-                Paragraph(f"<b>Active:</b> <font color='#16a34a'>{active_count}</font>", normal_style),
-                Paragraph(f"<b>Total Purchases:</b> ₹{total_pur:,.2f}", normal_style),
-                Paragraph(f"<b>Total Outstanding Due:</b> <font color='#dc2626'><b>₹{total_due:,.2f}</b></font>", normal_style)
-            ]
-        ]
-        kpi_table = Table(kpi_data, colWidths=[180, 180, 190, 200])
-        kpi_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f1f5f9')),
-            ('PADDING', (0, 0), (-1, -1), 6),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-        ]))
-        story.append(kpi_table)
-        story.append(Spacer(1, 14))
-
-        # Data Table
-        headers = [
-            Paragraph("<b>#</b>", bold_header_style),
-            Paragraph("<b>Supplier ID</b>", bold_header_style),
-            Paragraph("<b>Company / Vendor Name</b>", bold_header_style),
-            Paragraph("<b>Type</b>", bold_header_style),
-            Paragraph("<b>Contact & Mobile</b>", bold_header_style),
-            Paragraph("<b>GSTIN</b>", bold_header_style),
-            Paragraph("<b>City</b>", bold_header_style),
-            Paragraph("<b>Purchases (₹)</b>", bold_header_style),
-            Paragraph("<b>Due Balance (₹)</b>", bold_header_style),
-            Paragraph("<b>Status</b>", bold_header_style)
-        ]
-
-        table_rows = [headers]
+        headers = ["#", "Supplier ID", "Company / Vendor", "Type", "Contact & Phone", "GSTIN", "City", "Purchases", "Due Balance", "Status"]
+        rows = []
         for idx, s in enumerate(suppliers, start=1):
-            due = float(s.get('outstandingBalance') or 0.0)
-            purchases = float(s.get('totalPurchases') or 0.0)
-            status_str = str(s.get('status') or 'ACTIVE').upper()
-            status_color = '#16a34a' if status_str == 'ACTIVE' else '#64748b'
-
-            table_rows.append([
-                Paragraph(str(idx), normal_style),
-                Paragraph(f"<b>{s.get('supplierId') or s.get('id')}</b>", normal_style),
-                Paragraph(f"<b>{s.get('companyName') or s.get('name')}</b>", normal_style),
-                Paragraph(s.get('supplierType') or 'Distributor', normal_style),
-                Paragraph(f"{s.get('contactPerson') or ''}<br/>{s.get('phone') or ''}", normal_style),
-                Paragraph(f"<font size=7>{s.get('gstin') or '—'}</font>", normal_style),
-                Paragraph(s.get('city') or 'Pune', normal_style),
-                Paragraph(f"₹{purchases:,.2f}", normal_style),
-                Paragraph(f"<b><font color='{ '#dc2626' if due > 0 else '#1e293b' }'>₹{due:,.2f}</font></b>", normal_style),
-                Paragraph(f"<b><font color='{status_color}'>{status_str}</font></b>", normal_style)
+            due = parse_money(s.get('outstandingBalance'))
+            purchases = parse_money(s.get('totalPurchases'))
+            rows.append([
+                str(idx),
+                s.get('supplierId') or s.get('id') or '—',
+                s.get('companyName') or s.get('name') or '—',
+                s.get('supplierType') or 'Distributor',
+                f"{s.get('contactPerson') or '—'} | {s.get('phone') or '—'}",
+                s.get('gstin') or '—',
+                s.get('city') or '—',
+                format_currency(purchases, cfg),
+                format_currency(due, cfg),
+                str(s.get('status') or 'ACTIVE').upper(),
             ])
 
-        col_widths = [24, 75, 140, 75, 110, 95, 65, 75, 80, 50]
-        data_table = Table(table_rows, colWidths=col_widths, repeatRows=1)
-        data_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#2563eb')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('PADDING', (0, 0), (-1, -1), 4),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8fafc')])
-        ]))
-
-        story.append(data_table)
-        doc.build(story, canvasmaker=NumberedCanvas)
-        return buffer.getvalue()
+        return build_report_pdf(
+            db=db,
+            report_title=report_title,
+            report_subtitle="Vendor & Distributor Registry",
+            headers=headers,
+            rows=rows,
+            col_weights=[22, 74, 138, 72, 115, 92, 65, 76, 78, 52],
+            alignments=["C", "L", "L", "L", "L", "L", "L", "R", "R", "C"],
+            kpis=[
+                ("Total Suppliers", str(total_count)),
+                ("Active Vendors", str(active_count)),
+                ("Total Purchases", format_currency(total_pur, cfg)),
+                ("Outstanding Payable", format_currency(total_due, cfg)),
+            ],
+            totals_row=["", "TOTAL", f"{total_count} Vendors", "", "", "", "", format_currency(total_pur, cfg), format_currency(total_due, cfg), ""],
+            accent_color=PALETTE["navy"],
+            landscape_mode=True,
+        )
 
     @staticmethod
     def export_statement_pdf(
@@ -965,8 +903,9 @@ class SupplierManagementEngine:
         ledger: Any = None
     ) -> bytes:
         """Generate official Supplier Ledger & Statement PDF."""
+        from python_app.core.pdf_documents import build_supplier_statement_pdf
+        db = None
         if hasattr(supplier, '_data'):
-            # Called as export_statement_pdf(db, supplier_id)
             db = supplier
             sup_id = purchases
             profile = SupplierManagementEngine.get_supplier_profile(db, sup_id)
@@ -977,108 +916,7 @@ class SupplierManagementEngine:
             payments = profile['payments']
             ledger = profile['ledger']
 
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=landscape(A4),
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=36
-        )
-
-        styles = getSampleStyleSheet()
-        normal_style = ParagraphStyle(name="Norm8", parent=styles["Normal"], fontName="Helvetica", fontSize=8, leading=10)
-        bold_header_style = ParagraphStyle(name="Head8", parent=styles["Normal"], fontName="Helvetica-Bold", fontSize=8, leading=10, textColor=colors.white)
-
-        story = []
-
-        # Statement Header Banner
-        company_name = supplier.get('companyName') or supplier.get('name') or 'Supplier'
-        sup_code = supplier.get('supplierId') or supplier.get('id') or 'SUPP'
-
-        title_para = Paragraph(f"<b><font size=14 color='#1e3a8a'>SUPPLIER ACCOUNT STATEMENT &amp; LEDGER</font></b>", styles["Normal"])
-        sub_para = Paragraph(f"<font size=8 color='#64748b'>Aarogyam Clinical &amp; Medical Billing ERP • Vendor Payable Records</font>", styles["Normal"])
-        story.append(title_para)
-        story.append(sub_para)
-        story.append(Spacer(1, 10))
-
-        # Supplier Info Block
-        meta_data = [
-            [
-                Paragraph("<b>Vendor Name:</b>", normal_style),
-                Paragraph(f"<b>{company_name}</b>", normal_style),
-                Paragraph("<b>Supplier ID:</b>", normal_style),
-                Paragraph(f"<b>{sup_code}</b>", normal_style)
-            ],
-            [
-                Paragraph("<b>Contact Person:</b>", normal_style),
-                Paragraph(supplier.get('contactPerson') or '—', normal_style),
-                Paragraph("<b>Mobile Phone:</b>", normal_style),
-                Paragraph(supplier.get('phone') or '—', normal_style)
-            ],
-            [
-                Paragraph("<b>GSTIN Number:</b>", normal_style),
-                Paragraph(supplier.get('gstin') or '—', normal_style),
-                Paragraph("<b>Payment Terms:</b>", normal_style),
-                Paragraph(str(supplier.get('paymentTerms') or 'Net 30'), normal_style)
-            ],
-            [
-                Paragraph("<b>Total Purchases:</b>", normal_style),
-                Paragraph(f"₹{float(supplier.get('totalPurchases') or 0.0):,.2f}", normal_style),
-                Paragraph("<b>Outstanding Due:</b>", normal_style),
-                Paragraph(f"<font color='#dc2626'><b>₹{float(supplier.get('outstandingBalance') or 0.0):,.2f}</b></font>", normal_style)
-            ]
-        ]
-        meta_table = Table(meta_data, colWidths=[100, 260, 110, 250])
-        meta_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f8fafc')),
-            ('PADDING', (0, 0), (-1, -1), 4),
-            ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE')
-        ]))
-        story.append(meta_table)
-        story.append(Spacer(1, 14))
-
-        # Running Ledger Table
-        ledger_headers = [
-            Paragraph("<b>Date</b>", bold_header_style),
-            Paragraph("<b>Type</b>", bold_header_style),
-            Paragraph("<b>Ref / Invoice #</b>", bold_header_style),
-            Paragraph("<b>Transaction Particulars</b>", bold_header_style),
-            Paragraph("<b>Debit (Payment ₹)</b>", bold_header_style),
-            Paragraph("<b>Credit (Bill ₹)</b>", bold_header_style),
-            Paragraph("<b>Running Balance (₹)</b>", bold_header_style)
-        ]
-
-        ledger_rows = [ledger_headers]
-        for row in ledger:
-            d_amt = row.get('debit', 0.0)
-            c_amt = row.get('credit', 0.0)
-            bal = row.get('runningBalance', 0.0)
-
-            ledger_rows.append([
-                Paragraph(row.get('date', ''), normal_style),
-                Paragraph(row.get('type', ''), normal_style),
-                Paragraph(f"<b>{row.get('refNumber', '')}</b>", normal_style),
-                Paragraph(row.get('particulars', ''), normal_style),
-                Paragraph(f"₹{d_amt:,.2f}" if d_amt > 0 else "—", normal_style),
-                Paragraph(f"₹{c_amt:,.2f}" if c_amt > 0 else "—", normal_style),
-                Paragraph(f"<b><font color='{ '#dc2626' if bal > 0 else '#16a34a' }'>₹{bal:,.2f}</font></b>", normal_style)
-            ])
-
-        col_w = [80, 95, 110, 220, 85, 85, 95]
-        ledger_table = Table(ledger_rows, colWidths=col_w, repeatRows=1)
-        ledger_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1e40af')),
-            ('PADDING', (0, 0), (-1, -1), 4),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8fafc')])
-        ]))
-
-        story.append(ledger_table)
-        doc.build(story, canvasmaker=NumberedCanvas)
-        return buffer.getvalue()
+        return build_supplier_statement_pdf(supplier, purchases or [], payments or [], ledger or [], db=db)
 
     @staticmethod
     def generate_template(format_type: str = 'csv') -> bytes:

@@ -197,6 +197,37 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
         "animationsEnabled": True,
         "showWelcomeMessage": True,
     },
+
+    # M. Centralized Enterprise PDF Design & Formatting Configuration
+    "pdf": {
+        "businessName": "",          # Empty = inherit general.shopName
+        "businessTagline": "",       # Empty = inherit general.shopTagline
+        "businessAddress": "",       # Empty = inherit general.shopAddress
+        "businessPhone": "",         # Empty = inherit general.shopPhone
+        "businessEmail": "",         # Empty = inherit general.shopEmail
+        "businessGstin": "",         # Empty = inherit general.shopGstin
+        "businessDrugLicense": "",   # Empty = inherit general.shopDrugLicense
+        "registrationDetails": "",   # Extra CIN / FSSAI / Statutory registration text
+        "logoDataUrl": "",           # Base64 PNG/JPG data URI
+        "defaultPaperSize": "A4",    # A4 | LETTER | A5
+        "defaultFontFamily": "NirmalaUI",  # NirmalaUI | Arial | Calibri | Helvetica
+        "accentColor": "#0F766E",
+        "showHeader": True,
+        "showFooter": True,
+        "showPageNumbers": True,
+        "showLogo": True,
+        "showGstin": True,
+        "showDrugLicense": True,
+        "dateFormat": "",            # Empty = inherit general.dateFormat
+        "currencySymbol": "",        # Empty = inherit general.currencySymbol
+        "currencyFormat": "indian",  # indian | standard
+        "headerText": "",
+        "footerText": "",
+        "authorizedSignatoryLabel": "Authorised Pharmacist / Signatory",
+        "authorizedSignatoryName": "",
+        "showSignatureBlock": True,
+        "termsAndConditions": "",
+    },
 }
 
 

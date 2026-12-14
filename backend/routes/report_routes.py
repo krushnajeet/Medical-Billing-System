@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 from datetime import datetime, timezone, timedelta
-from fastapi import APIRouter, Query, Depends
+from fastapi import APIRouter, Query, Depends, HTTPException, Response
 from typing import Optional, List, Dict, Any
 from backend.database_adapter import get_db, sale_to_dict
-from backend.module_security import require_module_access
+from backend.module_security import require_module_access, require_any_module_access
 from python_app.core.services import InventoryService
 
 router = APIRouter(prefix="/api/reports", tags=["Reports & Analytics"])
@@ -162,3 +162,87 @@ def get_top_selling_medicines(limit: int = 10, current_user: Dict[str, Any] = De
         "count": len(ranked),
         "items": ranked
     }
+
+
+@router.get("/export/pdf", dependencies=[Depends(require_any_module_access([("reports", "view"), ("reports", "export"), ("reports", "print"), ("billing", "view"), ("inventory", "view"), ("purchases", "view"), ("customers", "view"), ("suppliers", "view"), ("payments", "view"), ("patient_returns", "view"), ("supplier_returns", "view")]))])
+def export_unified_report_pdf(
+    reportId: str = Query(..., description="Central report ID from mmenu.jsx or alias"),
+    startDate: str = "",
+    endDate: str = "",
+    category: str = "",
+    days: int = 90,
+    inline: bool = True,
+):
+    """Unified PDF generator for all 17+ statutory and module reports."""
+    from python_app.core.pdf_reports import generate_report_pdf
+    db = get_db()
+    try:
+        pdf_bytes = generate_report_pdf(
+            db,
+            report_id=reportId,
+            start_date=startDate,
+            end_date=endDate,
+            category=category,
+            days=days,
+        )
+        safe_name = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in reportId)
+        disp = "inline" if inline else "attachment"
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'{disp}; filename="Aarogyam_{safe_name}.pdf"'}
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Report PDF error: {str(e)}")
+
+
+@router.get("/payment-receipt/{payment_id}/pdf", dependencies=[Depends(require_any_module_access([("payments", "view"), ("payments", "print"), ("customers", "view"), ("suppliers", "view"), ("billing", "view"), ("reports", "view")]))])
+def get_payment_receipt_pdf(payment_id: str, inline: bool = True):
+    """Generate Payment Receipt PDF by payment ID across patient, supplier, or invoice receipts."""
+    from python_app.core.pdf_documents import build_payment_receipt_pdf
+    from python_app.core.pdf_reports import find_payment_record
+    db = get_db()
+    payment, party_type, party_info = find_payment_record(db, payment_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail=f"Payment receipt '{payment_id}' not found.")
+    pdf_bytes = build_payment_receipt_pdf(db, payment, party_type=party_type, party_info=party_info)
+    disp = "inline" if inline else "attachment"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'{disp}; filename="Payment_Receipt_{payment_id}.pdf"'}
+    )
+
+
+@router.get("/sample/pdf", dependencies=[Depends(require_module_access("settings", "view"))])
+def get_sample_pdf_preview():
+    """Generate sample preview PDF reflecting current PDF design settings."""
+    from python_app.core.pdf_design_system import build_report_pdf, format_currency, get_pdf_config
+    db = get_db()
+    cfg = get_pdf_config(db)
+    pdf_bytes = build_report_pdf(
+        db=db,
+        report_title="PDF DESIGN SYSTEM PREVIEW",
+        report_subtitle="Typography, Brand Logo, Date & Currency Sample",
+        headers=["#", "Item / Description (English / मराठी / हिंदी)", "Date Sample", "Amount"],
+        rows=[
+            ["1", "Amoxicillin 500mg Capsules — Standard Stock (नमुना औषध)", "2026-12-12", format_currency(125450.50, cfg)],
+            ["2", "Paracetamol IP 650mg Tablets — OTC Dispense", "2026-12-11", format_currency(890.00, cfg)],
+        ],
+        col_weights=[25, 290, 95, 110],
+        alignments=["C", "L", "C", "R"],
+        kpis=[
+            ("Paper Size", cfg["defaultPaperSize"]),
+            ("Font", cfg["fontRegular"]),
+            ("Sample Total", format_currency(126340.50, cfg)),
+        ],
+        totals_row=["", "GRAND TOTAL", "", format_currency(126340.50, cfg)],
+        landscape_mode=False,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="Aarogyam_PDF_Preview.pdf"'}
+    )

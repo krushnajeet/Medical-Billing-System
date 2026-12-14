@@ -26,7 +26,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.pdfgen import canvas
 
-from python_app.core.models import Customer
+from python_app.core.models import Customer, parse_money
 from python_app.core.database import JSONDatabase, get_iso_now
 
 # Column specification for Customer Import/Export
@@ -716,218 +716,70 @@ class CustomerManagementEngine:
         return out.getvalue()
 
     @staticmethod
+    @staticmethod
     def export_pdf(
         customers: List[Dict[str, Any]],
         report_title: str = "OFFICIAL CUSTOMER & PATIENT DIRECTORY",
         include_medical: bool = False
     ) -> bytes:
-        """Export customer directory as formal ReportLab PDF."""
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=landscape(A4),
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=45
-        )
-
-        styles = getSampleStyleSheet()
-        title_style = ParagraphStyle(
-            'TitleStyle',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=16,
-            leading=20,
-            textColor=colors.HexColor('#0f766e'),
-            alignment=TA_CENTER
-        )
-        subtitle_style = ParagraphStyle(
-            'SubStyle',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=9,
-            leading=12,
-            textColor=colors.HexColor('#64748b'),
-            alignment=TA_CENTER
-        )
-        cell_style = ParagraphStyle(
-            'CellStyle',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=8,
-            leading=10,
-            textColor=colors.HexColor('#0f172a')
-        )
-        header_cell_style = ParagraphStyle(
-            'HeaderCellStyle',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=8,
-            leading=10,
-            textColor=colors.white,
-            alignment=TA_CENTER
-        )
-
-        elements = []
-        elements.append(Paragraph("AAROGYAM RETAIL PHARMACY & DISPENSARY", title_style))
-        elements.append(Paragraph(f"{report_title} • Generated on: {datetime.now().strftime('%d-%b-%Y %I:%M %p')}", subtitle_style))
-        elements.append(Spacer(1, 14))
-
-        # Table data
+        """Export customer directory as unified enterprise PDF."""
+        from python_app.core.pdf_design_system import PALETTE, build_report_pdf, format_currency, get_pdf_config
+        cfg = get_pdf_config()
         headers = ["ID", "Customer Name", "Mobile", "Gender", "Category", "City", "Purchases", "Due Balance", "Status"]
+        weights = [62, 125, 80, 48, 90, 72, 76, 76, 52]
+        aligns = ["L", "L", "L", "C", "L", "L", "R", "R", "C"]
         if include_medical:
             headers.extend(["Doctor", "Allergies"])
+            weights.extend([85, 90])
+            aligns.extend(["L", "L"])
 
-        col_widths = [65, 120, 80, 50, 95, 75, 75, 75, 55]
-        if include_medical:
-            col_widths = [55, 100, 75, 45, 80, 65, 65, 65, 45, 85, 90]
-
-        table_data = [[Paragraph(h, header_cell_style) for h in headers]]
-
+        tot_pur = sum(parse_money(c.get("totalPurchases")) for c in customers)
+        tot_due = sum(parse_money(c.get("outstandingBalance")) for c in customers)
+        rows = []
         for c in customers:
-            due = float(c.get('outstandingBalance') or 0.0)
-            purchases = float(c.get('totalPurchases') or 0.0)
-
+            due = parse_money(c.get('outstandingBalance'))
+            purchases = parse_money(c.get('totalPurchases'))
             row = [
-                Paragraph(str(c.get('customerId') or ''), cell_style),
-                Paragraph(str(c.get('name') or ''), cell_style),
-                Paragraph(str(c.get('mobile') or ''), cell_style),
-                Paragraph(str(c.get('gender') or ''), cell_style),
-                Paragraph(str(c.get('category') or ''), cell_style),
-                Paragraph(str(c.get('city') or ''), cell_style),
-                Paragraph(f"Rs. {purchases:.2f}", cell_style),
-                Paragraph(f"Rs. {due:.2f}", cell_style),
-                Paragraph(str(c.get('status') or 'ACTIVE'), cell_style)
+                str(c.get('customerId') or c.get('id') or ''),
+                str(c.get('name') or ''),
+                str(c.get('mobile') or ''),
+                str(c.get('gender') or '—'),
+                str(c.get('category') or 'Regular'),
+                str(c.get('city') or '—'),
+                format_currency(purchases, cfg),
+                format_currency(due, cfg),
+                str(c.get('status') or 'ACTIVE'),
             ]
             if include_medical:
-                row.extend([
-                    Paragraph(str(c.get('doctorName') or '—'), cell_style),
-                    Paragraph(str(c.get('allergies') or 'None'), cell_style)
-                ])
-            table_data.append(row)
+                row.extend([str(c.get('doctorName') or '—'), str(c.get('allergies') or 'None')])
+            rows.append(row)
 
-        table = Table(table_data, colWidths=col_widths, repeatRows=1)
-        table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#0f766e')),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#f8fafc')]),
-            ('TOPPADDING', (0, 0), (-1, -1), 5),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
-        ]))
+        totals = ["", "TOTAL", "", "", f"{len(customers)} Patients", "", format_currency(tot_pur, cfg), format_currency(tot_due, cfg), ""]
+        if include_medical:
+            totals.extend(["", ""])
 
-        elements.append(table)
-        doc.build(elements, canvasmaker=NumberedCanvas)
-        return buffer.getvalue()
+        return build_report_pdf(
+            report_title=report_title,
+            report_subtitle="Patient Registry",
+            headers=headers,
+            rows=rows,
+            col_weights=weights,
+            alignments=aligns,
+            kpis=[
+                ("Total Patients", str(len(customers))),
+                ("Total Billed", format_currency(tot_pur, cfg)),
+                ("Total Outstanding", format_currency(tot_due, cfg)),
+            ],
+            totals_row=totals,
+            accent_color=PALETTE["primary"],
+            landscape_mode=True,
+        )
 
     @staticmethod
     def export_statement_pdf(customer: Dict[str, Any], sales: List[Dict[str, Any]], payments: List[Dict[str, Any]]) -> bytes:
         """Generate patient billing statement PDF."""
-        buffer = io.BytesIO()
-        doc = SimpleDocTemplate(
-            buffer,
-            pagesize=A4,
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=45
-        )
-
-        styles = getSampleStyleSheet()
-        title_style = ParagraphStyle(
-            'StmtTitle',
-            parent=styles['Normal'],
-            fontName='Helvetica-Bold',
-            fontSize=16,
-            leading=20,
-            textColor=colors.HexColor('#0f766e')
-        )
-        normal_style = ParagraphStyle('StmtNorm', parent=styles['Normal'], fontName='Helvetica', fontSize=9, leading=13)
-        bold_style = ParagraphStyle('StmtBold', parent=styles['Normal'], fontName='Helvetica-Bold', fontSize=9, leading=13)
-
-        elements = []
-        elements.append(Paragraph("AAROGYAM PHARMACY & DISPENSARY", title_style))
-        elements.append(Paragraph("Customer Account & Ledger Statement", bold_style))
-        elements.append(Paragraph(f"Date: {datetime.now().strftime('%d-%b-%Y')}", normal_style))
-        elements.append(Spacer(1, 12))
-
-        # Customer Meta Card Table
-        meta_data = [
-            [Paragraph("<b>Customer Name:</b>", normal_style), Paragraph(customer.get('name', ''), bold_style),
-             Paragraph("<b>Customer ID:</b>", normal_style), Paragraph(customer.get('customerId', ''), bold_style)],
-            [Paragraph("<b>Mobile:</b>", normal_style), Paragraph(customer.get('mobile', ''), normal_style),
-             Paragraph("<b>Category:</b>", normal_style), Paragraph(customer.get('category', 'Regular'), normal_style)],
-            [Paragraph("<b>Address:</b>", normal_style), Paragraph(customer.get('address', 'Pune'), normal_style),
-             Paragraph("<b>Outstanding Due:</b>", normal_style), Paragraph(f"<font color='#b91c1c'><b>Rs. {float(customer.get('outstandingBalance') or 0.0):.2f}</b></font>", bold_style)],
-        ]
-        meta_table = Table(meta_data, colWidths=[100, 160, 100, 160])
-        meta_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#f8fafc')),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#e2e8f0')),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        elements.append(meta_table)
-        elements.append(Spacer(1, 14))
-
-        # Invoices Table
-        elements.append(Paragraph("<b>Billing History & Invoices</b>", bold_style))
-        elements.append(Spacer(1, 6))
-
-        inv_headers = ["Invoice #", "Date", "Items", "Subtotal", "Tax", "Grand Total", "Mode"]
-        inv_data = [[Paragraph(f"<b>{h}</b>", normal_style) for h in inv_headers]]
-
-        for s in sales[:25]:
-            inv_data.append([
-                Paragraph(s.get('invoiceNumber', ''), normal_style),
-                Paragraph(s.get('saleDate', '')[:10], normal_style),
-                Paragraph(str(s.get('itemsCount', 1)), normal_style),
-                Paragraph(f"Rs. {s.get('subtotal', 0):.2f}", normal_style),
-                Paragraph(f"Rs. {s.get('taxAmount', 0):.2f}", normal_style),
-                Paragraph(f"<b>Rs. {s.get('grandTotal', 0):.2f}</b>", bold_style),
-                Paragraph(s.get('paymentMode', 'Cash'), normal_style)
-            ])
-
-        if len(inv_data) == 1:
-            inv_data.append([Paragraph("No past invoice records found.", normal_style)] + [Paragraph("", normal_style)] * 6)
-
-        inv_table = Table(inv_data, colWidths=[90, 75, 45, 75, 65, 95, 75])
-        inv_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#e2e8f0')),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-            ('TOPPADDING', (0, 0), (-1, -1), 4),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-        ]))
-        elements.append(inv_table)
-        elements.append(Spacer(1, 14))
-
-        # Payments Table
-        if payments:
-            elements.append(Paragraph("<b>Recent Payment Receipts</b>", bold_style))
-            elements.append(Spacer(1, 6))
-            pay_headers = ["Receipt #", "Date", "Mode", "Reference", "Amount Paid"]
-            pay_data = [[Paragraph(f"<b>{h}</b>", normal_style) for h in pay_headers]]
-            for p in payments[:15]:
-                pay_data.append([
-                    Paragraph(p.get('paymentId', ''), normal_style),
-                    Paragraph(p.get('paymentDate', '')[:10], normal_style),
-                    Paragraph(p.get('paymentMode', 'Cash'), normal_style),
-                    Paragraph(p.get('referenceNumber', '—') or '—', normal_style),
-                    Paragraph(f"<font color='#047857'><b>Rs. {float(p.get('amount') or 0):.2f}</b></font>", bold_style)
-                ])
-            pay_table = Table(pay_data, colWidths=[100, 90, 80, 130, 120])
-            pay_table.setStyle(TableStyle([
-                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#f1f5f9')),
-                ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#cbd5e1')),
-                ('TOPPADDING', (0, 0), (-1, -1), 4),
-                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
-            ]))
-            elements.append(pay_table)
-
-        doc.build(elements, canvasmaker=NumberedCanvas)
-        return buffer.getvalue()
+        from python_app.core.pdf_documents import build_customer_statement_pdf
+        return build_customer_statement_pdf(customer, sales, payments)
 
     @staticmethod
     def generate_template(format_type: str = 'csv') -> bytes:
